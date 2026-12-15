@@ -61,6 +61,8 @@ ote:
 broker:
   bar_lookback_days: 5
   preferred_feed: ctrader
+  demo_ctid_account_id: 49919437
+  live_ctid_account_id: 49943929
   ctrader_redirect_uri: http://localhost:8080/callback
 journal:
   path: data/journal_pepperstone.jsonl

@@ -25,7 +25,8 @@ function loadOmegaConfig(): OmegaConfig {
 }
 
 function todayStamp(): string {
-  return new Date().toISOString().slice(0, 10);
+  // Minute-level stamp so same-day coach runs do not overwrite each other
+  return new Date().toISOString().replace(/[:.]/g, "-").slice(0, 16);
 }
 
 function extractYamlFence(md: string): string | null {
@@ -104,7 +105,11 @@ export async function runCoachOnce(opts?: {
   const cfg = loadOmegaConfig();
   const model = process.env.OMEGA_MODEL || cfg.model || "openai:gpt-4o-mini";
   const journalPath = opts?.journalPath || cfg.journalPath || "data/journal_pepperstone.jsonl";
-  const configPath = opts?.configPath || cfg.configPath || "config.pepperstone.yaml";
+  const configPath =
+    opts?.configPath ||
+    process.env.SMC_CONFIG ||
+    cfg.configPath ||
+    "config.pepperstone.yaml";
   const venue = cfg.venue || "pepperstone";
   const hours = opts?.hours ?? 24;
   const proposalsDir = path.join(REPO_ROOT, cfg.proposalsDir || "data/omega/proposals");

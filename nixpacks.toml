@@ -1,8 +1,11 @@
 [phases.setup]
-nixPkgs = ["python311", "bash"]
+nixPkgs = ["python311", "bash", "nodejs_22"]
 
 [phases.install]
-cmds = ["pip install -r requirements.txt"]
+cmds = [
+  "pip install -r requirements.txt",
+  "cd omega && npm ci || npm install",
+]
 
 [start]
 cmd = "bash scripts/railway_start.sh"

@@ -81,6 +81,9 @@ class BrokerConfig(BaseModel):
     bar_lookback_days: int = 5
     # cTrader / Pepperstone (env holds secrets; account id may be set here)
     ctid_account_id: int | None = None
+    # Mode-aware Pepperstone accounts (paper→demo, live→live)
+    demo_ctid_account_id: int | None = 49919437
+    live_ctid_account_id: int | None = 49943929
     ctrader_redirect_uri: str = "http://localhost:8080/callback"
 
 

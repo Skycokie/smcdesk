@@ -238,17 +238,42 @@ class PepperstoneBroker:
         )
 
     def _resolve_account_id(self, *, required: bool) -> int:
-        raw = (
-            os.environ.get("CTRADER_ACCOUNT_ID")
-            or (
-                str(self.config.broker.ctid_account_id)
-                if self.config.broker.ctid_account_id
-                else ""
+        """Mode-aware: paper→demo account, live→live account.
+
+        Env overrides: CTRADER_DEMO_ACCOUNT_ID / CTRADER_LIVE_ACCOUNT_ID.
+        Legacy CTRADER_ACCOUNT_ID is a last-resort fallback only.
+        """
+        broker = self.config.broker
+        if self.mode == "live":
+            raw = (
+                os.environ.get("CTRADER_LIVE_ACCOUNT_ID")
+                or (
+                    str(broker.live_ctid_account_id)
+                    if broker.live_ctid_account_id
+                    else ""
+                )
+                or (str(broker.ctid_account_id) if broker.ctid_account_id else "")
+                or os.environ.get("CTRADER_ACCOUNT_ID")
+                or ""
             )
-        )
+        else:
+            raw = (
+                os.environ.get("CTRADER_DEMO_ACCOUNT_ID")
+                or (
+                    str(broker.demo_ctid_account_id)
+                    if broker.demo_ctid_account_id
+                    else ""
+                )
+                or (str(broker.ctid_account_id) if broker.ctid_account_id else "")
+                or os.environ.get("CTRADER_ACCOUNT_ID")
+                or ""
+            )
         if not raw:
             if required:
-                raise RuntimeError("Missing CTRADER_ACCOUNT_ID (or broker.ctid_account_id)")
+                raise RuntimeError(
+                    "Missing cTrader account id "
+                    "(broker.demo_ctid_account_id / live_ctid_account_id or env)"
+                )
             return 1
         return int(raw)
 

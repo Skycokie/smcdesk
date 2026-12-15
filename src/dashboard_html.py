@@ -233,7 +233,7 @@ HTML = r"""<!DOCTYPE html>
       </nav>
     </aside>
     <div class="main">
-      <div class="banner" id="restartBanner">Config saved. Restart <span class="mono">src.runner</span> to apply. Live also needs <span class="mono">ALLOW_LIVE=1</span>.</div>
+      <div class="banner" id="restartBanner">Strategy updated. Restarting runner… Live also needs <span class="mono">ALLOW_LIVE=1</span> in Railway env.</div>
       <div class="err" id="error"></div>
 
       <section class="view active" id="view-overview">
@@ -320,15 +320,25 @@ HTML = r"""<!DOCTYPE html>
       <section class="view" id="view-risk">
         <div class="view-head">
           <h1>Risk &amp; Mode</h1>
-          <p>Change how the agent works. Paper saves with one confirm; live needs typing LIVE.</p>
+          <p>Demo (paper) or Live account. Demo saves with one confirm; Live needs typing LIVE. Runner restarts after save.</p>
         </div>
+        <section class="panel" style="margin-bottom:14px; padding:14px 16px;">
+          <h2>Account</h2>
+          <div class="pill-row" style="gap:8px; margin:10px 0;">
+            <span class="pill" id="allowLivePill">ALLOW_LIVE —</span>
+            <span class="pill" id="activeCtidPill">ctid —</span>
+          </div>
+          <div class="form-actions" style="margin:0;">
+            <button class="btn ghost" type="button" id="btnRestartRunner">Restart runner</button>
+          </div>
+        </section>
         <form id="riskForm" class="panel" style="padding:16px;" onsubmit="return false;">
           <div class="form-grid">
             <div class="field">
               <label>Mode</label>
               <select id="fMode">
-                <option value="paper">paper</option>
-                <option value="live">live</option>
+                <option value="paper">Demo (paper)</option>
+                <option value="live">Live</option>
               </select>
             </div>
             <div class="field">
@@ -401,8 +411,22 @@ HTML = r"""<!DOCTYPE html>
       <section class="view" id="view-omega">
         <div class="view-head">
           <h1>Omega</h1>
-          <p>Coach proposals and paper auto-learn from mistakes (<span class="mono">data/omega/learning.jsonl</span>).</p>
+          <p>Run coach and auto-learn from the dashboard. Applied patches only on Demo (paper).</p>
         </div>
+        <section class="panel" style="margin-bottom:14px; padding:14px 16px;">
+          <h2>Strategy knobs</h2>
+          <div class="kv" id="strategyKnobs"></div>
+        </section>
+        <section class="panel" style="margin-bottom:14px;">
+          <h2>Jobs</h2>
+          <div class="form-actions" style="padding:12px 14px 0;">
+            <button class="btn" type="button" id="btnRunLearn">Run Auto-learn</button>
+            <button class="btn ghost" type="button" id="btnRunLearnDry">Dry-run</button>
+            <button class="btn" type="button" id="btnRunOmega">Run Omega coach</button>
+          </div>
+          <div id="jobStatus" class="empty" style="padding:10px 14px;">No job running</div>
+          <pre id="jobLog" style="max-height:140px; overflow:auto; margin:0; padding:0 14px 14px; font-size:11px; color:var(--muted);"></pre>
+        </section>
         <section class="panel" style="margin-bottom:14px;">
           <h2>Auto-learn</h2>
           <div id="learnCooldown" class="empty">—</div>
@@ -570,12 +594,24 @@ HTML = r"""<!DOCTYPE html>
       return data;
     }
 
+    async function postJob(path, body) {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(body || {}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && data.error) throw new Error(data.error);
+      if (data.ok === false && data.error) throw new Error(data.error);
+      return data;
+    }
+
     async function commitPatch(extra) {
-      const body = Object.assign({}, pendingPatch, extra || {});
+      const body = Object.assign({ restart_runner: true }, pendingPatch, extra || {});
       try {
         const data = await postConfig(body);
         closeModal();
-        toast("Config saved");
+        toast(data.runner_restart ? "Saved — restarting runner" : "Config saved");
         if (data.restart_required) $("restartBanner").classList.add("show");
         if (data.editable) {
           fillRiskForm(data.editable);
@@ -592,10 +628,22 @@ HTML = r"""<!DOCTYPE html>
       state = d;
       if (d.restart_required) $("restartBanner").classList.add("show");
       $("sidePulse").textContent = "● " + new Date(d.generated_at).toLocaleTimeString();
-      $("sideMode").textContent = d.config.mode || "paper";
-      $("sideMode").classList.toggle("warn", d.config.mode === "live");
+      const isLive = d.config.mode === "live";
+      $("sideMode").textContent = isLive ? "Live" : "Demo";
+      $("sideMode").classList.toggle("warn", isLive);
+      $("sideMode").classList.toggle("live", !isLive);
       $("sideVenue").textContent = d.config.venue || "—";
       $("sideExit").textContent = d.config.exit_mode || "—";
+      if ($("allowLivePill")) {
+        const al = !!(d.allow_live);
+        $("allowLivePill").textContent = al ? "ALLOW_LIVE ok" : "ALLOW_LIVE off";
+        $("allowLivePill").classList.toggle("warn", isLive && !al);
+        $("allowLivePill").classList.toggle("live", al);
+      }
+      if ($("activeCtidPill")) {
+        const kn = d.strategy_knobs || {};
+        $("activeCtidPill").textContent = "ctid " + (kn.active_ctid || d.ctrader.account_id || "—");
+      }
 
       $("overviewStrip").innerHTML = [
         `<span class="pill">${esc(d.config.path)}</span>`,
@@ -636,7 +684,7 @@ HTML = r"""<!DOCTYPE html>
 
       const body = $("rows");
       if (!(d.setups || []).length) {
-        body.innerHTML = `<tr><td colspan="7" class="empty">No setups. Runner: python -m src.runner --config ${esc(d.config.path)} --poll 15</td></tr>`;
+        body.innerHTML = `<tr><td colspan="7" class="empty">No setups yet. Use Restart runner on Risk if the agent is idle.</td></tr>`;
       } else {
         body.innerHTML = d.setups.map(r => {
           const sideClass = r.side === "long" ? "side-long" : "side-short";
@@ -680,24 +728,78 @@ HTML = r"""<!DOCTYPE html>
         ? keys.map(k => `<div class="pos"><span class="reasons" title="${esc(k)}">${esc(k)}</span><span>${rr[k]}</span></div>`).join("")
         : `<div class="empty">No rejects</div>`;
 
+      const kn = d.strategy_knobs || {};
+      if ($("strategyKnobs")) {
+        $("strategyKnobs").innerHTML = [
+          ["Mode", kn.display_mode || (d.config.mode === "live" ? "live" : "demo")],
+          ["Threshold", kn.threshold],
+          ["Notional %", kn.notional_pct],
+          ["Take profit %", kn.take_profit_pct],
+          ["Per-trade %", kn.per_trade_pct],
+          ["Max trades/day", kn.max_trades_per_day],
+          ["Active ctid", kn.active_ctid],
+        ].map(([k,v]) => `<div><span>${esc(k)}</span><span class="mono">${esc(v)}</span></div>`).join("");
+      }
+
+      const jobs = d.jobs || {};
+      const jobBusy = jobs.state === "running";
+      if ($("jobStatus")) {
+        $("jobStatus").textContent = jobBusy
+          ? `Running: ${jobs.job || "…"}`
+          : jobs.job
+            ? `Last: ${jobs.job} · ${jobs.state}${jobs.error ? " · " + jobs.error : ""}`
+            : "No job running";
+      }
+      if ($("jobLog")) $("jobLog").textContent = jobs.log_tail || "";
+      const paper = d.config.mode !== "live";
+      const remLearn = ((d.omega && d.omega.learning) || {}).cooldown_remaining_sec || 0;
+      if ($("btnRunLearn")) $("btnRunLearn").disabled = jobBusy || !paper || remLearn > 0;
+      if ($("btnRunLearnDry")) $("btnRunLearnDry").disabled = jobBusy;
+      if ($("btnRunOmega")) {
+        $("btnRunOmega").disabled = jobBusy || !d.openai_key_set;
+        $("btnRunOmega").title = d.openai_key_set ? "" : "Set OPENAI_API_KEY in Railway";
+      }
+
       const learn = (d.omega && d.omega.learning) || {};
       const rem = learn.cooldown_remaining_sec || 0;
       $("learnCooldown").textContent = rem > 0
-        ? `Cooldown-learn cooldown: ${Math.ceil(rem/60)} min remaining`
-        : "Auto-learn ready (paper only). Run: python -m src.learn --config config.pepperstone.yaml --apply";
+        ? `Learn cooldown: ${Math.ceil(rem/60)} min remaining`
+        : paper
+          ? "Auto-learn ready (Demo / paper only)."
+          : "Auto-learn apply disabled on Live — proposals stay view-only.";
       const lev = learn.events || [];
       $("learnLog").innerHTML = lev.length
         ? lev.map(e => {
             const applied = e.applied ? "applied" : "dry/blocked";
-            const patch = e.patch ? JSON.stringify(e.patch) : "";
-            return `<div class="feed-item"><div class="feed-meta"><span class="tag info">${esc(e.source||"learn")}</span> ${esc(e.ts||"")} · ${applied}</div><span class="mono">${esc(patch).slice(0,180)}</span></div>`;
+            let diff = "";
+            if (e.before || e.after) {
+              diff = `before ${esc(JSON.stringify(e.before||{}))} → after ${esc(JSON.stringify(e.after||{}))}`;
+            } else if (e.patch) {
+              diff = esc(JSON.stringify(e.patch)).slice(0, 220);
+            }
+            return `<div class="feed-item"><div class="feed-meta"><span class="tag info">${esc(e.source||"learn")}</span> ${esc(e.ts||"")} · ${applied}</div><span class="mono">${diff}</span></div>`;
           }).join("")
         : `<div class="empty">No learning events yet</div>`;
 
       const props = (d.omega && d.omega.proposals) || [];
       $("omega").innerHTML = props.length
-        ? props.map(p => `<div class="proposal"><div class="feed-meta">${esc(p.name)}${p.has_yaml ? " · yaml ready" : ""}</div><pre>${esc(p.preview)}</pre></div>`).join("")
-        : `<div class="empty">No Omega proposals yet. Run npm run coach in omega/</div>`;
+        ? props.map(p => {
+            const applyBtn = (p.has_yaml && paper)
+              ? `<button class="btn" type="button" data-yaml="${esc(p.yaml_name)}" style="margin-top:8px;">Apply</button>`
+              : (p.has_yaml ? `<span class="pill warn">view only (live)</span>` : "");
+            return `<div class="proposal"><div class="feed-meta">${esc(p.name)}${p.has_yaml ? " · yaml ready" : ""}</div><pre>${esc(p.preview)}</pre>${applyBtn}</div>`;
+          }).join("")
+        : `<div class="empty">No Omega proposals yet. Use Run Omega coach above.</div>`;
+      $("omega").querySelectorAll("button[data-yaml]").forEach(btn => {
+        btn.onclick = async () => {
+          try {
+            await postJob("/api/jobs/apply-proposal", { yaml_name: btn.dataset.yaml });
+            toast("Applying proposal…");
+            $("restartBanner").classList.add("show");
+            await loadState();
+          } catch (e) { toast(String(e.message || e)); }
+        };
+      });
 
       $("assetsPath").textContent = d.config.assets_path || "—";
       if (!document.activeElement || !["INPUT","SELECT","TEXTAREA"].includes(document.activeElement.tagName)) {
@@ -720,7 +822,12 @@ HTML = r"""<!DOCTYPE html>
         ["Market open", b.clock ? String(!!b.clock.is_open) : "—"],
         ["cTrader client id", ct.client_id_set ? "set" : "missing"],
         ["cTrader access token", ct.access_token_set ? "set" : "missing"],
-        ["CTRADER_ACCOUNT_ID", ct.account_id || "—"],
+        ["Active ctid", ct.account_id || "—"],
+        ["Demo ctid", ct.demo_ctid || "—"],
+        ["Live ctid", ct.live_ctid || "—"],
+        ["ALLOW_LIVE", d.allow_live ? "1" : "off"],
+        ["OPENAI_API_KEY", d.openai_key_set ? "set" : "missing"],
+        ["Runner alive", (d.jobs && d.jobs.runner_alive) ? "yes" : "no"],
         ["Journal", d.config.journal || "—"],
         ["Error", b.error || "—"],
       ].map(([k,v]) => `<div><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join("");
@@ -823,6 +930,44 @@ HTML = r"""<!DOCTYPE html>
       }
       await commitPatch({ confirm_live: "LIVE" });
     };
+
+    if ($("btnRestartRunner")) {
+      $("btnRestartRunner").onclick = async () => {
+        try {
+          await postJob("/api/jobs/restart-runner", {});
+          toast("Restarting runner…");
+          $("restartBanner").classList.add("show");
+          await loadState();
+        } catch (e) { toast(String(e.message || e)); }
+      };
+    }
+    if ($("btnRunLearn")) {
+      $("btnRunLearn").onclick = async () => {
+        try {
+          await postJob("/api/jobs/learn", { apply: true });
+          toast("Auto-learn started…");
+          await loadState();
+        } catch (e) { toast(String(e.message || e)); }
+      };
+    }
+    if ($("btnRunLearnDry")) {
+      $("btnRunLearnDry").onclick = async () => {
+        try {
+          await postJob("/api/jobs/learn", { dry_run: true, apply: false });
+          toast("Learn dry-run started…");
+          await loadState();
+        } catch (e) { toast(String(e.message || e)); }
+      };
+    }
+    if ($("btnRunOmega")) {
+      $("btnRunOmega").onclick = async () => {
+        try {
+          await postJob("/api/jobs/omega", {});
+          toast("Omega coach started…");
+          await loadState();
+        } catch (e) { toast(String(e.message || e)); }
+      };
+    }
 
     const hash = (location.hash || "#overview").slice(1);
     if (["overview","live","journal","risk","symbols","omega","broker"].includes(hash)) setView(hash);

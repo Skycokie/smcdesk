@@ -144,14 +144,36 @@ def apply_patch_safe(
         append_learning_log({**result, "applied": False})
         return result
 
+    before_knobs = {
+        "scoring": {"threshold": (raw.get("scoring") or {}).get("threshold")},
+        "risk": {"notional_pct": (raw.get("risk") or {}).get("notional_pct")},
+        "exits": {"take_profit_pct": (raw.get("exits") or {}).get("take_profit_pct")},
+        "mode": raw.get("mode"),
+    }
     bak = config_path.with_suffix(config_path.suffix + ".bak")
     bak.write_text(config_path.read_text(encoding="utf-8"), encoding="utf-8")
     with config_path.open("w", encoding="utf-8") as f:
         yaml.safe_dump(merged, f, sort_keys=False, default_flow_style=False)
+    try:
+        from src.runtime_config import mirror_config_write
+
+        mirror = mirror_config_write(config_path)
+        if mirror:
+            result["runtime_mirror"] = str(mirror)
+    except Exception:
+        pass
+    after_knobs = {
+        "scoring": {"threshold": (merged.get("scoring") or {}).get("threshold")},
+        "risk": {"notional_pct": (merged.get("risk") or {}).get("notional_pct")},
+        "exits": {"take_profit_pct": (merged.get("exits") or {}).get("take_profit_pct")},
+        "mode": merged.get("mode"),
+    }
     until = write_cooldown(cooldown_min=cooldown_min)
     result["backup"] = str(bak)
     result["cooldown_until"] = until.isoformat()
     result["applied"] = True
+    result["before"] = before_knobs
+    result["after"] = after_knobs
     append_learning_log(result)
     return result
 

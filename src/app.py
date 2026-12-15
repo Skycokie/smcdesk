@@ -60,10 +60,9 @@ _EDITABLE_NESTED: dict[str, frozenset[str]] = {
 
 
 def _config_file() -> Path:
-    path = Path(CONFIG_PATH) if CONFIG_PATH else ROOT / "config.yaml"
-    if not path.is_absolute():
-        path = ROOT / path
-    return path
+    from src.runtime_config import resolve_config_path
+
+    return resolve_config_path(CONFIG_PATH or "config.pepperstone.yaml")
 
 
 def _config_display_path() -> str:
@@ -115,7 +114,7 @@ def _merge_config_patch(raw: dict[str, Any], patch: dict[str, Any]) -> dict[str,
     unknown: list[str] = []
 
     for key, value in patch.items():
-        if key in ("confirm_live",):
+        if key in ("confirm_live", "restart_runner"):
             continue
         if key in _EDITABLE_TOP:
             if key == "mode" and value not in ("paper", "live"):
@@ -154,14 +153,9 @@ def _merge_config_patch(raw: dict[str, Any], patch: dict[str, Any]) -> dict[str,
 
 
 def _write_config_yaml(data: dict[str, Any]) -> Path:
-    path = _config_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        bak = path.with_suffix(path.suffix + ".bak")
-        bak.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
-    text = yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=True)
-    path.write_text(text, encoding="utf-8")
-    return path
+    from src.runtime_config import write_yaml_with_mirror
+
+    return write_yaml_with_mirror(_config_file(), data)
 
 
 def apply_config_patch(patch: dict[str, Any]) -> dict[str, Any]:
@@ -402,12 +396,42 @@ def _learning_status() -> dict:
 
         rem = cooldown_remaining_seconds()
         return {
-            "events": read_learning_log(limit=5),
+            "events": read_learning_log(limit=20),
             "cooldown_remaining_sec": rem,
             "cooldown_active": rem > 0,
         }
     except Exception as exc:
         return {"events": [], "cooldown_remaining_sec": 0, "cooldown_active": False, "error": str(exc)}
+
+
+def _strategy_knobs(cfg: AppConfig) -> dict[str, Any]:
+    return {
+        "mode": cfg.mode,
+        "display_mode": "live" if cfg.mode == "live" else "demo",
+        "threshold": cfg.scoring.threshold,
+        "notional_pct": cfg.risk.notional_pct,
+        "take_profit_pct": cfg.exits.take_profit_pct,
+        "per_trade_pct": cfg.risk.per_trade_pct,
+        "max_trades_per_day": cfg.risk.max_trades_per_day,
+        "demo_ctid": cfg.broker.demo_ctid_account_id,
+        "live_ctid": cfg.broker.live_ctid_account_id,
+        "active_ctid": (
+            cfg.broker.live_ctid_account_id
+            if cfg.mode == "live"
+            else cfg.broker.demo_ctid_account_id
+        ),
+    }
+
+
+def _control_meta(cfg: AppConfig) -> dict[str, Any]:
+    from src import jobs as jobs_mod
+
+    return {
+        "allow_live": os.environ.get("ALLOW_LIVE") == "1",
+        "openai_key_set": bool(os.environ.get("OPENAI_API_KEY")),
+        "jobs": jobs_mod.get_status(),
+        "strategy_knobs": _strategy_knobs(cfg),
+    }
 
 
 def _activity(rows: list[dict], limit: int = 40) -> list[dict]:
@@ -497,10 +521,19 @@ def build_payload(limit: int = 250) -> dict:
         "recent_trades": _recent_trades(rows, limit=5),
         "omega": {"proposals": _omega_proposals(), "learning": _learning_status()},
         "ctrader": {
-            "client_id_set": bool(__import__("os").environ.get("CTRADER_CLIENT_ID")),
-            "access_token_set": bool(__import__("os").environ.get("CTRADER_ACCESS_TOKEN")),
-            "account_id": __import__("os").environ.get("CTRADER_ACCOUNT_ID") or "",
+            "client_id_set": bool(os.environ.get("CTRADER_CLIENT_ID")),
+            "access_token_set": bool(os.environ.get("CTRADER_ACCESS_TOKEN")),
+            "account_id": str(
+                cfg.broker.live_ctid_account_id
+                if cfg.mode == "live"
+                else cfg.broker.demo_ctid_account_id
+                or os.environ.get("CTRADER_ACCOUNT_ID")
+                or ""
+            ),
+            "demo_ctid": cfg.broker.demo_ctid_account_id,
+            "live_ctid": cfg.broker.live_ctid_account_id,
         },
+        **_control_meta(cfg),
     }
 
 
@@ -585,6 +618,17 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _read_json_body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length") or 0)
+        raw_body = self.rfile.read(length) if length else b"{}"
+        try:
+            data = json.loads(raw_body.decode("utf-8") or "{}")
+        except json.JSONDecodeError as exc:
+            raise ValueError("Invalid JSON") from exc
+        if not isinstance(data, dict):
+            raise ValueError("Body must be a JSON object")
+        return data
+
     def do_GET(self) -> None:  # noqa: N802
         from src.broker import Broker
 
@@ -611,34 +655,79 @@ class Handler(BaseHTTPRequestHandler):
                 build_journal_payload(symbol=symbol, event=event, q=q, limit=min(limit, 500)),
             )
             return
+        if parsed.path == "/api/jobs/status":
+            from src import jobs as jobs_mod
+
+            self._send_json(200, jobs_mod.get_status())
+            return
         self._send(404, b"not found", "text/plain")
 
     def do_POST(self) -> None:  # noqa: N802
         from src.broker import Broker
+        from src import jobs as jobs_mod
 
         if not self._check_auth():
             return
         Broker._load_dotenv()
         parsed = urlparse(self.path)
-        if parsed.path != "/api/config":
-            self._send(404, b"not found", "text/plain")
+        path = parsed.path
+
+        if path == "/api/config":
+            try:
+                patch = self._read_json_body()
+            except ValueError as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+            try:
+                result = apply_config_patch(patch)
+                restart = bool(patch.get("restart_runner"))
+                if restart:
+                    jobs_mod.restart_runner()
+                    result["runner_restart"] = True
+                self._send_json(200, result)
+            except PermissionError as exc:
+                self._send_json(403, {"ok": False, "error": str(exc)})
+            except ValueError as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
             return
-        length = int(self.headers.get("Content-Length") or 0)
-        raw_body = self.rfile.read(length) if length else b"{}"
+
         try:
-            patch = json.loads(raw_body.decode("utf-8") or "{}")
-        except json.JSONDecodeError:
-            self._send_json(400, {"ok": False, "error": "Invalid JSON"})
-            return
-        try:
-            result = apply_config_patch(patch)
-            self._send_json(200, result)
-        except PermissionError as exc:
-            self._send_json(403, {"ok": False, "error": str(exc)})
+            body = self._read_json_body() if int(self.headers.get("Content-Length") or 0) else {}
         except ValueError as exc:
             self._send_json(400, {"ok": False, "error": str(exc)})
-        except Exception as exc:
-            self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        if path == "/api/jobs/restart-runner":
+            self._send_json(200, jobs_mod.restart_runner())
+            return
+        if path == "/api/jobs/learn":
+            self._send_json(
+                200,
+                jobs_mod.run_learn(
+                    apply=bool(body.get("apply", True)),
+                    hours=float(body.get("hours", 24)),
+                    dry_run=bool(body.get("dry_run", False)),
+                ),
+            )
+            return
+        if path == "/api/jobs/omega":
+            result = jobs_mod.run_omega()
+            code = 200 if result.get("ok") or result.get("started") else 400
+            self._send_json(code, result)
+            return
+        if path == "/api/jobs/apply-proposal":
+            name = str(body.get("yaml_name") or body.get("name") or "")
+            if not name:
+                self._send_json(400, {"ok": False, "error": "yaml_name required"})
+                return
+            result = jobs_mod.apply_proposal(name)
+            code = 200 if result.get("ok") or result.get("started") else 400
+            self._send_json(code, result)
+            return
+
+        self._send(404, b"not found", "text/plain")
 
 
 def main() -> int:
