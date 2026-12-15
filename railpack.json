@@ -1,0 +1,18 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "packages": {
+    "python": "3.11",
+    "node": "22"
+  },
+  "steps": {
+    "install": {
+      "commands": [
+        "...",
+        "cd omega && npm ci --engine-strict=false || npm install --engine-strict=false"
+      ]
+    }
+  },
+  "deploy": {
+    "startCommand": "bash scripts/railway_start.sh"
+  }
+}
