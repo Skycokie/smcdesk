@@ -5,10 +5,10 @@
     "node": "22"
   },
   "steps": {
-    "install": {
+    "build": {
       "commands": [
         "...",
-        "cd omega && npm ci --engine-strict=false || npm install --engine-strict=false"
+        "cd /app/omega && (npm ci --engine-strict=false || npm install --engine-strict=false)"
       ]
     }
   },
