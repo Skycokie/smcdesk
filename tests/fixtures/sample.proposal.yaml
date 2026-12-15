@@ -1,0 +1,11 @@
+scoring:
+  threshold: 7
+  weights:
+    cisd_confirm: 3
+    flow_aligned: 1
+risk:
+  notional_pct: 0.015
+session:
+  killzones:
+    - ["08:00", "11:00"]
+    - ["13:00", "16:00"]

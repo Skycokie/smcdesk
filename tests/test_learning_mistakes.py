@@ -1,0 +1,119 @@
+"""Tests for paper auto-learn mistake miner + apply gate."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import yaml
+
+from src.learning.apply_safe import ApplyBlocked, apply_patch_safe
+from src.learning.mistakes import mine_mistakes
+from src.learning.proposal_filter import filter_proposal
+
+
+def _exit(symbol: str, reason: str, pnl: float, i: int = 0) -> dict:
+    return {
+        "event": "info",
+        "message": "exit",
+        "symbol": symbol,
+        "reason": reason,
+        "pnl_pct": pnl,
+        "ts": f"2026-12-14T17:{10+i:02d}:00+02:00",
+    }
+
+
+def test_mine_raises_threshold_on_neg_structure_exits():
+    rows = [_exit("US500", "distal_break", -0.0003, i) for i in range(3)]
+    current = {
+        "scoring": {"threshold": 8},
+        "risk": {"notional_pct": 0.02},
+        "exits": {"take_profit_pct": 0.0025},
+    }
+    out = mine_mistakes(rows, current=current)
+    assert out["has_patch"]
+    assert out["patch"]["scoring"]["threshold"] == 9
+    assert out["evidence"]["neg_structure_exits"] == 3
+
+
+def test_mine_cuts_tp_on_negative_avg_pnl():
+    rows = [_exit("NAS100", "take_profit", -0.001, i) for i in range(5)]
+    current = {
+        "scoring": {"threshold": 8},
+        "risk": {"notional_pct": 0.02},
+        "exits": {"take_profit_pct": 0.0025},
+    }
+    out = mine_mistakes(rows, current=current)
+    assert out["patch"]["exits"]["take_profit_pct"] == 0.002
+
+
+def test_mine_weak_symbol_cuts_notional():
+    rows = []
+    for i in range(3):
+        rows.append({"event": "order", "symbol": "XAUUSD", "side": "sell", "qty": 0.01, "ts": f"t{i}"})
+        rows.append(_exit("XAUUSD", "distal_break", -0.01, i))
+    current = {
+        "scoring": {"threshold": 8},
+        "risk": {"notional_pct": 0.02},
+        "exits": {"take_profit_pct": 0.0025},
+    }
+    out = mine_mistakes(rows, current=current)
+    assert "XAUUSD" in out["evidence"]["weak_symbols"]
+    assert out["patch"]["risk"]["notional_pct"] == 0.016
+
+
+def test_apply_refuses_live(tmp_path: Path):
+    cfg = tmp_path / "cfg.yaml"
+    cfg.write_text("mode: live\nscoring:\n  threshold: 8\n", encoding="utf-8")
+    try:
+        apply_patch_safe(
+            {"scoring": {"threshold": 9}},
+            config_path=cfg,
+            skip_cooldown=True,
+        )
+        assert False, "expected ApplyBlocked"
+    except ApplyBlocked as exc:
+        assert "paper only" in str(exc)
+
+
+def test_apply_cooldown_blocks_second(tmp_path: Path, monkeypatch):
+    import src.learning.apply_safe as safe
+
+    cfg = tmp_path / "cfg.yaml"
+    cfg.write_text(
+        "mode: paper\nscoring:\n  threshold: 8\nrisk:\n  notional_pct: 0.02\nexits:\n  take_profit_pct: 0.0025\n",
+        encoding="utf-8",
+    )
+    cool = tmp_path / "cool.json"
+    log = tmp_path / "learning.jsonl"
+    monkeypatch.setattr(safe, "COOLDOWN_PATH", cool)
+    monkeypatch.setattr(safe, "LEARNING_LOG", log)
+
+    r1 = apply_patch_safe(
+        {"scoring": {"threshold": 9}},
+        config_path=cfg,
+        cooldown_min=60,
+        skip_cooldown=False,
+    )
+    assert r1["applied"] is True
+    reloaded = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    assert reloaded["scoring"]["threshold"] == 9
+
+    try:
+        apply_patch_safe(
+            {"scoring": {"threshold": 10}},
+            config_path=cfg,
+            cooldown_min=60,
+            skip_cooldown=False,
+        )
+        assert False, "expected cooldown block"
+    except ApplyBlocked as exc:
+        assert "cooldown" in str(exc).lower()
+
+    lines = [json.loads(x) for x in log.read_text(encoding="utf-8").strip().splitlines()]
+    assert any(x.get("applied") for x in lines)
+
+
+def test_filter_still_strips_orders():
+    patch = filter_proposal({"orders": {"x": 1}, "scoring": {"threshold": 7}})
+    assert patch == {"scoring": {"threshold": 7}}

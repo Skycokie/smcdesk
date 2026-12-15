@@ -1,0 +1,77 @@
+mode: paper
+venue: crypto
+allow_short: false  # Alpaca crypto is spot — long only
+
+symbols:
+  - BTC/USD
+  - ETH/USD
+  - SOL/USD
+  - DOGE/USD
+  - LINK/USD
+  - AVAX/USD
+  - LTC/USD
+  - UNI/USD
+
+timeframes:
+  bias: 15Min
+  setup: 5Min
+  trigger: 1Min
+
+session:
+  timezone: America/New_York
+  rth_only: false
+  flatten: false
+  entry_start: "00:00"
+  entry_end: "23:59"
+  flatten_at: "23:59"
+  killzones:
+    - ["02:00", "05:00"]
+    - ["08:00", "11:00"]
+    - ["13:00", "16:00"]
+
+scoring:
+  threshold: 8
+  weights:
+    bias_aligned: 3
+    liquidity_sweep: 2
+    fvg_or_ifvg: 2
+    ote_overlap: 2
+    ob_or_breaker: 1
+    cisd_confirm: 2
+    killzone: 1
+    rr_ge_2: 0   # disabled for scalp — no RR target
+
+exits:
+  mode: scalp
+  take_profit_pct: 0.0025   # +0.25% medium scalp profit
+  chase_if_closed_outside_zone: true
+
+risk:
+  per_trade_pct: 0.0025
+  daily_halt_pct: 0.02
+  max_trades_per_day: 6
+  max_open_positions: 1
+  min_rr: 0                 # disabled in scalp
+  min_stop_dollars: 0.0001
+  max_spread_dollars: 1000000
+  max_spread_bps: 8.0
+  qty_decimals: 6
+  min_notional: 1.0
+  notional_pct: 0.02        # 2% of equity per trade
+
+liquidity:
+  equal_tol_ticks: 8
+  tick_size: 0.01
+
+ote:
+  fib_low: 0.62
+  fib_high: 0.79
+
+broker:
+  paper_url: https://paper-api.alpaca.markets
+  live_url: https://api.alpaca.markets
+  preferred_feed: us
+  bar_lookback_days: 2
+
+journal:
+  path: data/journal_crypto.jsonl

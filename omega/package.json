@@ -1,0 +1,22 @@
+{
+  "name": "smc-omega-coach",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "coach": "tsx src/run.ts",
+    "coach:watch": "tsx src/run.ts --watch"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.0.1",
+    "@future-agi/omega-memory": "^1.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

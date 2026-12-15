@@ -1,0 +1,84 @@
+"""Whitelist filter for Omega / learner proposals (shared)."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Any
+
+ALLOWED_TOP = frozenset({"scoring", "risk", "session", "exits"})
+ALLOWED_SCORING = frozenset({"threshold", "weights"})
+ALLOWED_WEIGHTS = frozenset(
+    {
+        "bias_aligned",
+        "liquidity_sweep",
+        "fvg_or_ifvg",
+        "ote_overlap",
+        "ob_or_breaker",
+        "cisd_confirm",
+        "killzone",
+        "rr_ge_2",
+        "flow_aligned",
+    }
+)
+ALLOWED_RISK = frozenset(
+    {
+        "notional_pct",
+        "per_trade_pct",
+        "max_trades_per_day",
+        "daily_halt_pct",
+        "max_open_positions",
+        "max_spread_bps",
+    }
+)
+ALLOWED_EXITS = frozenset({"take_profit_pct", "mode"})
+ALLOWED_SESSION = frozenset({"killzones"})
+
+
+def filter_proposal(raw: dict[str, Any] | None) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, val in (raw or {}).items():
+        if key not in ALLOWED_TOP:
+            continue
+        if key == "scoring" and isinstance(val, dict):
+            scoring: dict[str, Any] = {}
+            if "threshold" in val and "threshold" in ALLOWED_SCORING:
+                scoring["threshold"] = int(val["threshold"])
+            if "weights" in val and isinstance(val["weights"], dict):
+                weights = {
+                    k: int(v)
+                    for k, v in val["weights"].items()
+                    if k in ALLOWED_WEIGHTS
+                }
+                if weights:
+                    scoring["weights"] = weights
+            if scoring:
+                out["scoring"] = scoring
+        elif key == "risk" and isinstance(val, dict):
+            risk = {k: val[k] for k in ALLOWED_RISK if k in val}
+            if risk:
+                out["risk"] = risk
+        elif key == "exits" and isinstance(val, dict):
+            exits: dict[str, Any] = {}
+            if "take_profit_pct" in val:
+                exits["take_profit_pct"] = float(val["take_profit_pct"])
+            if "mode" in val and val["mode"] in ("scalp", "bracket"):
+                exits["mode"] = val["mode"]
+            if exits:
+                out["exits"] = exits
+        elif key == "session" and isinstance(val, dict):
+            session: dict[str, Any] = {}
+            if "killzones" in val:
+                session["killzones"] = val["killzones"]
+            if session:
+                out["session"] = session
+    return out
+
+
+def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    result = deepcopy(base)
+    for k, v in patch.items():
+        if isinstance(v, dict) and isinstance(result.get(k), dict):
+            result[k] = deep_merge(result[k], v)
+        else:
+            result[k] = deepcopy(v)
+    return result

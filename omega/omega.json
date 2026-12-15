@@ -1,0 +1,10 @@
+{
+  "name": "smc-omega-coach",
+  "description": "Coaching desk for SMC Pepperstone CFD scalp — read-only tools, never places orders",
+  "model": "openai:gpt-4o-mini",
+  "journalPath": "data/journal_pepperstone.jsonl",
+  "configPath": "config.pepperstone.yaml",
+  "venue": "pepperstone",
+  "proposalsDir": "data/omega/proposals",
+  "watchMinutes": 60
+}

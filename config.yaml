@@ -1,0 +1,58 @@
+mode: paper  # paper | live (live also needs ALLOW_LIVE=1)
+
+symbols:
+  - SPY
+  - QQQ
+
+timeframes:
+  bias: 15Min
+  setup: 5Min
+  trigger: 1Min
+
+session:
+  timezone: America/New_York
+  entry_start: "09:35"
+  entry_end: "15:40"
+  flatten_at: "15:55"
+  killzones:
+    - ["09:35", "11:00"]
+    - ["14:00", "15:30"]
+
+scoring:
+  threshold: 8
+  weights:
+    bias_aligned: 3
+    liquidity_sweep: 2
+    fvg_or_ifvg: 2
+    ote_overlap: 2
+    ob_or_breaker: 1
+    cisd_confirm: 2
+    killzone: 1
+    rr_ge_2: 2
+
+risk:
+  per_trade_pct: 0.0025   # 0.25% of equity
+  daily_halt_pct: 0.02    # 2% of equity
+  max_trades_per_day: 6
+  max_open_positions: 1
+  min_rr: 1.5
+  min_stop_dollars: 0.05   # reject 1-tick stops that inflate RR
+  max_spread_dollars: 0.03
+  max_spread_bps: 2.0
+
+liquidity:
+  equal_tol_ticks: 2
+  tick_size: 0.01
+
+ote:
+  fib_low: 0.62
+  fib_high: 0.79
+
+broker:
+  paper_url: https://paper-api.alpaca.markets
+  live_url: https://api.alpaca.markets
+  preferred_feed: sip   # falls back to iex with a warning
+  bar_lookback_days: 5
+
+journal:
+  path: data/journal.jsonl

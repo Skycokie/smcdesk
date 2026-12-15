@@ -1,0 +1,86 @@
+# AssetFlow mathematical profiles for Pepperstone CFD (cTrader).
+# Tune after first ProtoOASymbolsListResp pull from demo.
+assets:
+  EURUSD:
+    asset_class: forex
+    digits: 5
+    tick_size: 0.00001
+    pip_size: 0.0001
+    pip_value_per_lot: 10.0
+    contract_size: 100000
+    min_volume: 0.01
+    volume_step: 0.01
+    max_leverage_retail: 30
+    session: fx24
+    quote_currency: USD
+    ctrader_name: EURUSD
+
+  GBPUSD:
+    asset_class: forex
+    digits: 5
+    tick_size: 0.00001
+    pip_size: 0.0001
+    pip_value_per_lot: 10.0
+    contract_size: 100000
+    min_volume: 0.01
+    volume_step: 0.01
+    max_leverage_retail: 30
+    session: fx24
+    quote_currency: USD
+    ctrader_name: GBPUSD
+
+  XAUUSD:
+    asset_class: metal
+    digits: 2
+    tick_size: 0.01
+    pip_size: 0.01
+    pip_value_per_lot: 1.0
+    contract_size: 100
+    min_volume: 0.01
+    volume_step: 0.01
+    max_leverage_retail: 20
+    session: metal
+    quote_currency: USD
+    ctrader_name: XAUUSD
+
+  US500:
+    asset_class: index
+    digits: 2
+    tick_size: 0.1
+    pip_size: 0.1
+    pip_value_per_lot: 0.1
+    contract_size: 1
+    min_volume: 0.1
+    volume_step: 0.1
+    max_leverage_retail: 20
+    session: rth_us
+    quote_currency: USD
+    ctrader_name: US500
+
+  NAS100:
+    asset_class: index
+    digits: 2
+    tick_size: 0.1
+    pip_size: 0.1
+    pip_value_per_lot: 0.1
+    contract_size: 1
+    min_volume: 0.1
+    volume_step: 0.1
+    max_leverage_retail: 20
+    session: rth_us
+    quote_currency: USD
+    ctrader_name: NAS100
+
+  USOIL:
+    asset_class: energy
+    digits: 2
+    tick_size: 0.01
+    pip_size: 0.01
+    pip_value_per_lot: 1.0
+    contract_size: 100
+    min_volume: 0.01
+    volume_step: 0.01
+    max_leverage_retail: 10
+    session: metal
+    quote_currency: USD
+    ctrader_name: USOIL

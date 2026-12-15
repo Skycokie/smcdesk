@@ -1,0 +1,66 @@
+mode: paper
+venue: pepperstone
+allow_short: true
+assets_path: config/assets.pepperstone.yaml
+symbols:
+- EURUSD
+- GBPUSD
+- XAUUSD
+- US500
+- NAS100
+timeframes:
+  bias: 15Min
+  setup: 5Min
+  trigger: 1Min
+session:
+  timezone: Europe/Bucharest
+  entry_start: 00:00
+  entry_end: '23:59'
+  flatten_at: '23:55'
+  rth_only: false
+  flatten: false
+  killzones:
+  - - 09:00
+    - '12:00'
+  - - '14:30'
+    - '17:00'
+scoring:
+  threshold: 8
+  weights:
+    bias_aligned: 3
+    liquidity_sweep: 2
+    fvg_or_ifvg: 2
+    ote_overlap: 2
+    ob_or_breaker: 1
+    cisd_confirm: 2
+    killzone: 1
+    rr_ge_2: 0
+    flow_aligned: 1
+exits:
+  mode: scalp
+  take_profit_pct: 0.0025
+  chase_if_closed_outside_zone: true
+risk:
+  per_trade_pct: 0.0025
+  daily_halt_pct: 0.02
+  max_trades_per_day: 6
+  max_open_positions: 1
+  min_rr: 0
+  min_stop_dollars: 0.0001
+  max_spread_dollars: 1000000
+  max_spread_bps: 12.0
+  qty_decimals: 2
+  min_notional: 1.0
+  notional_pct: 0.02
+liquidity:
+  equal_tol_ticks: 8
+  tick_size: 1.0e-05
+ote:
+  fib_low: 0.62
+  fib_high: 0.79
+broker:
+  bar_lookback_days: 5
+  preferred_feed: ctrader
+  ctrader_redirect_uri: http://localhost:8080/callback
+journal:
+  path: data/journal_pepperstone.jsonl

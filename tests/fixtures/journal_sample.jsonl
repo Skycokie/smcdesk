@@ -1,0 +1,6 @@
+{"event":"setup","ts":"2026-12-14T10:00:00+00:00","symbol":"BTC/USD","side":"long","score":6,"rejected":true,"reject_reason":"score_below_threshold:6<8","reasons":["bias_bos","fvg"]}
+{"event":"setup","ts":"2026-12-14T10:05:00+00:00","symbol":"ETH/USD","side":"long","score":9,"rejected":false,"reject_reason":null,"reasons":["bias_bos","fvg","cisd","killzone"]}
+{"event":"order","ts":"2026-12-14T10:05:01+00:00","symbol":"ETH/USD","side":"buy","qty":1.2,"entry":3000,"score":9,"mode":"paper","exit_mode":"scalp"}
+{"event":"info","ts":"2026-12-14T10:20:00+00:00","message":"take_profit","symbol":"ETH/USD","pnl_pct":0.0025}
+{"event":"setup","ts":"2026-12-14T11:00:00+00:00","symbol":"SOL/USD","side":"long","score":5,"rejected":true,"reject_reason":"chase","reasons":["bias_bos"]}
+{"event":"info","ts":"2026-12-14T12:00:00+00:00","message":"runner_start","mode":"paper"}
