@@ -8,7 +8,7 @@
     "coach:watch": "tsx src/run.ts --watch"
   },
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=22"
   },
   "dependencies": {
     "@future-agi/omega-core": "^1.0.1",

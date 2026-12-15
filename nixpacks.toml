@@ -1,10 +1,17 @@
 [phases.setup]
-nixPkgs = ["python311", "bash", "nodejs_22"]
+nixPkgs = [
+  "python311",
+  "python311Packages.pip",
+  "python311Packages.setuptools",
+  "python311Packages.wheel",
+  "bash",
+  "nodejs_22",
+]
 
 [phases.install]
 cmds = [
-  "pip install -r requirements.txt",
-  "cd omega && npm ci || npm install",
+  "python3 -m pip install -r requirements.txt",
+  "cd omega && npm ci --engine-strict=false || npm install --engine-strict=false",
 ]
 
 [start]
