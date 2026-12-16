@@ -182,6 +182,36 @@ HTML = r"""<!DOCTYPE html>
     .btn:hover { background: rgba(200,245,66,0.22); }
     .btn.ghost { background: transparent; color: var(--muted); }
     .btn.danger { background: rgba(255,107,122,0.12); border-color: #5a2a32; color: var(--short); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .mode-toggle {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0 14px;
+    }
+    .mode-btn {
+      appearance: none; cursor: pointer; border-radius: 12px; padding: 14px 12px;
+      border: 1px solid var(--line); background: #0e1c16; color: var(--muted);
+      font: inherit; font-size: 15px; font-weight: 650; text-align: center;
+    }
+    .mode-btn small {
+      display: block; margin-top: 4px; font-size: 11px; font-weight: 400;
+      font-family: "IBM Plex Mono", monospace; color: var(--muted);
+    }
+    .mode-btn.active-demo {
+      border-color: #3a5a20; background: rgba(200,245,66,0.12); color: var(--accent);
+    }
+    .mode-btn.active-live {
+      border-color: #6a5a20; background: rgba(240,194,75,0.12); color: var(--warn);
+    }
+    .check-list {
+      display: grid; gap: 8px; margin: 0 0 12px;
+      font-family: "IBM Plex Mono", monospace; font-size: 12px;
+    }
+    .check-list .item {
+      display: flex; justify-content: space-between; gap: 10px; align-items: baseline;
+      padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--chip);
+    }
+    .check-list .item .ok { color: var(--long); }
+    .check-list .item .warnc { color: var(--warn); }
+    .check-list .hint { color: var(--muted); font-size: 11px; margin-top: 2px; }
     .form-grid {
       display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
       max-width: 720px;
@@ -357,10 +387,16 @@ HTML = r"""<!DOCTYPE html>
         </div>
         <section class="panel" style="margin-bottom:14px; padding:14px 16px;">
           <h2>Account</h2>
-          <div class="pill-row" style="gap:8px; margin:10px 0;">
+          <div class="mode-toggle">
+            <button class="mode-btn" type="button" id="btnModeDemo">Demo<small id="demoLoginHint">login —</small></button>
+            <button class="mode-btn" type="button" id="btnModeLive">Live<small id="liveLoginHint">login —</small></button>
+          </div>
+          <div class="pill-row" style="gap:8px; margin:0 0 12px;">
             <span class="pill" id="allowLivePill">ALLOW_LIVE —</span>
             <span class="pill" id="activeCtidPill">ctid —</span>
           </div>
+          <div class="label" style="margin-bottom:8px;">Live readiness</div>
+          <div class="check-list" id="liveChecklist"></div>
           <div class="form-actions" style="margin:0;">
             <button class="btn ghost" type="button" id="btnRestartRunner">Restart runner</button>
           </div>
@@ -620,6 +656,79 @@ HTML = r"""<!DOCTYPE html>
       return `${w.wins || 0}W/${w.losses || 0}L · ${wr} · ${fmtPct(w.avg_pnl_pct)}`;
     }
 
+    function renderLiveReadiness(d) {
+      const isLive = d.config.mode === "live";
+      const allow = !!d.allow_live;
+      const tokenOk = !!(d.ctrader && d.ctrader.access_token_set);
+      const liveLogin = (d.ctrader && d.ctrader.live_platform_login) || (d.broker && d.broker.live_platform_login);
+      const demoLogin = (d.ctrader && d.ctrader.demo_platform_login) || (d.broker && d.broker.demo_platform_login);
+      const liveCtid = (d.ctrader && d.ctrader.live_ctid) || "";
+      const verdict = (d.pnl && d.pnl.verdict) || {};
+      if ($("demoLoginHint")) $("demoLoginHint").textContent = "login " + (demoLogin || "—");
+      if ($("liveLoginHint")) $("liveLoginHint").textContent = "login " + (liveLogin || "—");
+      if ($("btnModeDemo")) {
+        $("btnModeDemo").classList.toggle("active-demo", !isLive);
+        $("btnModeDemo").disabled = !isLive;
+      }
+      if ($("btnModeLive")) {
+        $("btnModeLive").classList.toggle("active-live", isLive);
+        $("btnModeLive").disabled = isLive;
+      }
+      if (!$("liveChecklist")) return;
+      const rows = [
+        {
+          label: "ALLOW_LIVE=1",
+          ok: allow,
+          detail: allow ? "ok" : "set in Railway env",
+        },
+        {
+          label: "cTrader access token",
+          ok: tokenOk,
+          detail: tokenOk ? "set" : "missing",
+        },
+        {
+          label: "Live account",
+          ok: !!(liveLogin && liveCtid),
+          detail: liveLogin ? ("login " + liveLogin + " · ctid " + liveCtid) : "missing",
+        },
+        {
+          label: "Demo sample (info)",
+          ok: verdict.code === "ok_demo" || verdict.code === "already_live",
+          detail: verdict.label || "—",
+          info: true,
+        },
+      ];
+      $("liveChecklist").innerHTML = rows.map(r => {
+        const cls = r.ok ? "ok" : "warnc";
+        const mark = r.ok ? "ready" : (r.info ? "info" : "needed");
+        return `<div class="item"><span>${esc(r.label)}</span><span class="${cls}">${esc(mark)} · ${esc(r.detail)}</span></div>`;
+      }).join("");
+    }
+
+    function requestModeSwitch(targetMode) {
+      if (!state) return;
+      const cur = state.config.mode || "paper";
+      if (cur === targetMode) {
+        toast(targetMode === "live" ? "Already Live" : "Already Demo");
+        return;
+      }
+      if ($("fMode")) $("fMode").value = targetMode;
+      const patch = { mode: targetMode };
+      if (targetMode === "live") {
+        openConfirm(
+          patch,
+          "Go Live — step 1",
+          "Keeps Demo knobs. Switches Pepperstone to Live account. Review, then type LIVE. Needs ALLOW_LIVE=1."
+        );
+      } else {
+        openConfirm(
+          patch,
+          "Back to Demo?",
+          "Switch mode to Demo (paper). Omega can learn again. Runner will restart."
+        );
+      }
+    }
+
     function renderPnl(pnl) {
       if (!$("pnlToday") || !pnl) return;
       $("pnlToday").textContent = fmtWindow(pnl.today);
@@ -716,6 +825,7 @@ HTML = r"""<!DOCTYPE html>
       $("sideVenue").textContent = d.config.venue || "—";
       $("sideExit").textContent = d.config.exit_mode || "—";
       renderPnl(d.pnl);
+      renderLiveReadiness(d);
       if ($("allowLivePill")) {
         const al = !!(d.allow_live);
         $("allowLivePill").textContent = al ? "ALLOW_LIVE ok" : "ALLOW_LIVE off";
@@ -1009,6 +1119,8 @@ HTML = r"""<!DOCTYPE html>
     });
     $("jSearch").onclick = loadJournal;
     $("btnResetRisk").onclick = () => state && fillRiskForm(state.editable);
+    if ($("btnModeDemo")) $("btnModeDemo").onclick = () => requestModeSwitch("paper");
+    if ($("btnModeLive")) $("btnModeLive").onclick = () => requestModeSwitch("live");
     $("btnSaveRisk").onclick = () => {
       const patch = collectRiskPatch();
       const live = needsLiveConfirm(patch);
