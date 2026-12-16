@@ -6,5 +6,5 @@
   "configPath": "config.pepperstone.yaml",
   "venue": "pepperstone",
   "proposalsDir": "data/omega/proposals",
-  "watchMinutes": 60
+  "watchMinutes": 360
 }

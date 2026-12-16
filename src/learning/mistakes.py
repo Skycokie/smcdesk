@@ -17,21 +17,38 @@ def _is_exit(row: dict[str, Any]) -> bool:
     )
 
 
+def _normalize_symbols(raw: list[str] | None) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for s in raw or []:
+        sym = str(s).strip().upper().replace("/", "")
+        if not sym or sym in seen:
+            continue
+        seen.add(sym)
+        out.append(sym)
+    return out
+
+
 def mine_mistakes(
     rows: list[dict[str, Any]],
     *,
     current: dict[str, Any] | None = None,
+    symbols: list[str] | None = None,
+    assets_path: str | None = None,
 ) -> dict[str, Any]:
     """
     Build evidence + relative/absolute patch from journal mistakes.
 
     `current` should include scoring.threshold, risk.notional_pct, exits.take_profit_pct
     so absolute values can be written for apply.
+    Optional `symbols` + `assets_path`: drop weak CFDs (keep ≥2 registry names).
     """
     current = current or {}
     thr = int((current.get("scoring") or {}).get("threshold") or 8)
     notional = float((current.get("risk") or {}).get("notional_pct") or 0.02)
     tp = float((current.get("exits") or {}).get("take_profit_pct") or 0.0025)
+    current_symbols = _normalize_symbols(symbols if symbols is not None else current.get("symbols"))
+    assets = assets_path or current.get("assets_path") or "config/assets.pepperstone.yaml"
 
     setups = [r for r in rows if r.get("event") == "setup"]
     accepted = [r for r in setups if not r.get("rejected")]
@@ -93,6 +110,30 @@ def mine_mistakes(
             new_thr = min(12, thr + 1)
             reasons.append(f"weak_symbols → threshold {thr}->{new_thr}")
 
+    # Drop weak CFDs from universe (keep ≥2 registry names)
+    dropped_symbols: list[str] = []
+    kept_symbols: list[str] | None = None
+    if weak_symbols and current_symbols:
+        weak_set = {str(s).upper() for s in weak_symbols}
+        candidate = [s for s in current_symbols if s not in weak_set]
+        try:
+            from src.cfd_universe import filter_cfd_symbols
+
+            ok, _bad = filter_cfd_symbols(candidate, assets)
+        except Exception:
+            ok = candidate
+        if len(ok) >= 2 and ok != current_symbols:
+            kept_symbols = ok
+            dropped_symbols = [s for s in current_symbols if s not in set(ok)]
+            patch["symbols"] = ok
+            reasons.append(
+                f"drop_weak_symbols={dropped_symbols} → keep {ok}"
+            )
+        elif weak_symbols:
+            reasons.append(
+                f"weak_symbols={weak_symbols} but keep universe (≥2 CFD floor)"
+            )
+
     # Many exits, avg pnl negative, sample ≥5 → cut take_profit
     if avg_pnl is not None and avg_pnl < 0 and len(pnls) >= 5:
         cut_tp = max(0.001, tp * 0.8)
@@ -134,6 +175,8 @@ def mine_mistakes(
         "reject_reasons": dict(reject_reasons.most_common(12)),
         "exit_reasons": dict(exit_reasons.most_common(12)),
         "weak_symbols": weak_symbols,
+        "dropped_symbols": dropped_symbols,
+        "kept_symbols": kept_symbols,
         "reasons": reasons,
     }
     return {"evidence": evidence, "patch": patch, "has_patch": bool(patch)}

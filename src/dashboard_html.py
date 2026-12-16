@@ -967,7 +967,8 @@ HTML = r"""<!DOCTYPE html>
                 ? "last: Omega applied + restarted"
                 : "last: " + (ap.last_cycle.decision.reason || ap.reason || "idle")))
             : (ap.reason || "waiting for first cycle");
-          $("autopilotStatus").textContent = `On · next ${next} · learn every ${ap.learn_every_min || 60}m · Omega every ${ap.omega_every_min || 60}m · ${last}`;
+          const hold = ap.holdout_remaining ? ` · holdout ${ap.holdout_remaining}` : "";
+          $("autopilotStatus").textContent = `On · next ${next} · learn every ${ap.learn_every_min || 360}m · Omega every ${ap.omega_every_min || 360}m · ${last}${hold}`;
         }
       }
       if ($("jobStatus")) {

@@ -47,7 +47,7 @@ Dashboard (basic auth):
 
 Mount `/app/data` so journal, learning, proposals, and `data/runtime/config.pepperstone.yaml` survive redeploys.
 
-On Railway Demo, **autopilot** runs without clicks: every ~60m it mines the journal, every ~60m Omega coaches if `OPENAI_API_KEY` is set, applies paper-only knobs, then restarts the runner. Off on Live. Set `AUTO_LEARN=0` to disable.
+On Railway Demo, **autopilot** trains slowly: every ~6h it mines the journal (and Omega coaches if `OPENAI_API_KEY` is set), can drop weak CFDs, applies paper-only knobs, then freezes apply for 2 cycles (holdout). Off on Live. Sidebar `ok_demo` needs ≥30 exits / 7d. Set `AUTO_LEARN=0` to disable; override intervals with `AUTO_LEARN_MINUTES` / `OMEGA_WATCH_MINUTES`.
 
 ## Learner
 

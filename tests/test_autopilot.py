@@ -60,3 +60,21 @@ def test_omega_only_when_learn_not_due():
 def test_no_omega_without_key():
     d = _base(openai=False)
     assert d["actions"] == ["learn"]
+
+
+def test_holdout_learn_dry_skips_omega():
+    d = _base(holdout_remaining=2)
+    assert d["reason"] == "holdout"
+    assert d["apply"] is False
+    assert d["actions"] == ["learn"]
+    assert "omega" not in d["actions"]
+
+
+def test_holdout_waiting_when_recent():
+    d = _base(
+        holdout_remaining=1,
+        last_learn=NOW - timedelta(minutes=10),
+        last_omega=NOW - timedelta(minutes=10),
+    )
+    assert d["actions"] == []
+    assert d["reason"] == "holdout"

@@ -62,6 +62,46 @@ def test_mine_weak_symbol_cuts_notional():
     assert out["patch"]["risk"]["notional_pct"] == 0.016
 
 
+def test_mine_drops_weak_symbols_keeps_floor():
+    rows = []
+    for i in range(3):
+        rows.append({"event": "order", "symbol": "XAUUSD", "side": "sell", "qty": 0.01, "ts": f"t{i}"})
+        rows.append(_exit("XAUUSD", "distal_break", -0.01, i))
+    current = {
+        "scoring": {"threshold": 8},
+        "risk": {"notional_pct": 0.02},
+        "exits": {"take_profit_pct": 0.0025},
+    }
+    out = mine_mistakes(
+        rows,
+        current=current,
+        symbols=["EURUSD", "GBPUSD", "XAUUSD", "US500"],
+        assets_path="config/assets.pepperstone.yaml",
+    )
+    assert "XAUUSD" in out["evidence"]["weak_symbols"]
+    assert out["patch"]["symbols"] == ["EURUSD", "GBPUSD", "US500"]
+    assert "XAUUSD" in out["evidence"]["dropped_symbols"]
+
+
+def test_mine_keeps_universe_when_drop_would_leave_under_two():
+    rows = []
+    for i in range(3):
+        rows.append({"event": "order", "symbol": "XAUUSD", "side": "sell", "qty": 0.01, "ts": f"t{i}"})
+        rows.append(_exit("XAUUSD", "distal_break", -0.01, i))
+    out = mine_mistakes(
+        rows,
+        current={
+            "scoring": {"threshold": 8},
+            "risk": {"notional_pct": 0.02},
+            "exits": {"take_profit_pct": 0.0025},
+        },
+        symbols=["EURUSD", "XAUUSD"],
+        assets_path="config/assets.pepperstone.yaml",
+    )
+    assert "symbols" not in out["patch"]
+    assert any("≥2" in r or "keep universe" in r for r in out["evidence"]["reasons"])
+
+
 def test_apply_refuses_live(tmp_path: Path):
     cfg = tmp_path / "cfg.yaml"
     cfg.write_text("mode: live\nscoring:\n  threshold: 8\n", encoding="utf-8")

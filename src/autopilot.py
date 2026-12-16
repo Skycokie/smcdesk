@@ -13,6 +13,9 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 STATE_PATH = ROOT / "data" / "omega" / "autopilot.json"
+DEFAULT_LEARN_MIN = 360  # 6h — slower than day-noise
+DEFAULT_OMEGA_MIN = 360
+HOLDOUT_CYCLES = 2
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +29,7 @@ _state: dict[str, Any] = {
     "last_cycle": None,
     "next_at": None,
     "started_at": None,
+    "holdout_remaining": 0,
 }
 
 
@@ -50,7 +54,7 @@ def enabled() -> bool:
 
 
 def learn_every_min() -> int:
-    return max(15, int(os.environ.get("AUTO_LEARN_MINUTES", "60")))
+    return max(15, int(os.environ.get("AUTO_LEARN_MINUTES", str(DEFAULT_LEARN_MIN))))
 
 
 def omega_every_min() -> int:
@@ -59,9 +63,9 @@ def omega_every_min() -> int:
         return max(15, int(env))
     try:
         cfg = json.loads((ROOT / "omega" / "omega.json").read_text(encoding="utf-8"))
-        return max(15, int(cfg.get("watchMinutes") or 60))
+        return max(15, int(cfg.get("watchMinutes") or DEFAULT_OMEGA_MIN))
     except (OSError, ValueError, json.JSONDecodeError, TypeError):
-        return 60
+        return DEFAULT_OMEGA_MIN
 
 
 def first_delay_min() -> int:
@@ -80,6 +84,7 @@ def get_status() -> dict[str, Any]:
     out["learn_every_min"] = learn_every_min()
     out["omega_every_min"] = omega_every_min()
     out["openai_key_set"] = bool(os.environ.get("OPENAI_API_KEY"))
+    out["holdout_cycles"] = HOLDOUT_CYCLES
     return out
 
 
@@ -96,27 +101,42 @@ def decide_tick(
     learn_every: timedelta,
     omega_every: timedelta,
     openai: bool,
+    holdout_remaining: int = 0,
 ) -> dict[str, Any]:
     """Pure scheduler: which jobs this tick should start."""
     if not enabled_flag:
-        return {"actions": [], "reason": "disabled"}
+        return {"actions": [], "reason": "disabled", "apply": False}
     if (mode or "paper").lower() == "live":
-        return {"actions": [], "reason": "live"}
+        return {"actions": [], "reason": "live", "apply": False}
     if job_running:
-        return {"actions": [], "reason": "job_busy"}
+        return {"actions": [], "reason": "job_busy", "apply": False}
     if now < started_at + first_delay:
-        return {"actions": [], "reason": "first_delay"}
+        return {"actions": [], "reason": "first_delay", "apply": False}
 
     learn_due = last_learn is None or (now - last_learn) >= learn_every
     omega_due = bool(openai) and (last_omega is None or (now - last_omega) >= omega_every)
+    apply = holdout_remaining <= 0
     actions: list[str] = []
     if learn_due:
         actions.append("learn")
-    if omega_due:
+    # During holdout, skip Omega so it cannot auto-apply a proposal
+    if omega_due and apply:
         actions.append("omega")
     if not actions:
-        return {"actions": [], "reason": "waiting"}
-    return {"actions": actions, "reason": "due"}
+        reason = "holdout" if holdout_remaining > 0 else "waiting"
+        return {
+            "actions": [],
+            "reason": reason,
+            "apply": apply,
+            "holdout_remaining": holdout_remaining,
+        }
+    reason = "holdout" if holdout_remaining > 0 else "due"
+    return {
+        "actions": actions,
+        "reason": reason,
+        "apply": apply,
+        "holdout_remaining": holdout_remaining,
+    }
 
 
 def _config_mode() -> str:
@@ -155,6 +175,7 @@ def run_cycle(*, now: datetime | None = None) -> dict[str, Any]:
         started = _parse_iso(_state.get("started_at")) or now
         last_learn = _parse_iso(_state.get("last_learn_at"))
         last_omega = _parse_iso(_state.get("last_omega_at"))
+        holdout_remaining = int(_state.get("holdout_remaining") or 0)
 
     jobs = jobs_mod.get_status()
     decision = decide_tick(
@@ -169,6 +190,7 @@ def run_cycle(*, now: datetime | None = None) -> dict[str, Any]:
         learn_every=timedelta(minutes=learn_every_min()),
         omega_every=timedelta(minutes=omega_every_min()),
         openai=bool(os.environ.get("OPENAI_API_KEY")),
+        holdout_remaining=holdout_remaining,
     )
     cycle: dict[str, Any] = {
         "ts": now.isoformat(),
@@ -176,34 +198,55 @@ def run_cycle(*, now: datetime | None = None) -> dict[str, Any]:
         "learn": None,
         "omega": None,
         "restarted": False,
+        "holdout_remaining": holdout_remaining,
     }
     actions = list(decision.get("actions") or [])
+    apply = bool(decision.get("apply", True))
     if not actions:
         with _lock:
             _state["reason"] = str(decision.get("reason") or "idle")
             _state["last_cycle"] = cycle
-            _state["next_at"] = (now + timedelta(minutes=min(learn_every_min(), omega_every_min()))).isoformat()
+            _state["next_at"] = (
+                now + timedelta(minutes=min(learn_every_min(), omega_every_min()))
+            ).isoformat()
             _persist()
         return cycle
 
     applied = False
     if "learn" in actions:
-        started_learn = jobs_mod.run_learn(apply=True, hours=24.0, dry_run=False)
+        started_learn = jobs_mod.run_learn(
+            apply=apply,
+            hours=48.0 if not apply else 24.0,
+            dry_run=not apply,
+        )
         if started_learn.get("started") or started_learn.get("ok"):
             _wait_job()
-        applied = jobs_mod.last_job_applied()
-        cycle["learn"] = {"started": True, "applied": applied}
+        applied = apply and jobs_mod.last_job_applied()
+        cycle["learn"] = {
+            "started": True,
+            "applied": applied,
+            "dry_run": not apply,
+        }
         with _lock:
             _state["last_learn_at"] = now.isoformat()
+            if holdout_remaining > 0:
+                holdout_remaining = max(0, holdout_remaining - 1)
+                _state["holdout_remaining"] = holdout_remaining
+                cycle["holdout_remaining"] = holdout_remaining
         if applied:
+            with _lock:
+                _state["holdout_remaining"] = HOLDOUT_CYCLES
+                holdout_remaining = HOLDOUT_CYCLES
+            cycle["holdout_remaining"] = HOLDOUT_CYCLES
             cycle["restarted"] = _maybe_restart(True)
-            # Cooldown after apply — skip Omega this hour so they don't fight
             if "omega" in actions:
                 actions.remove("omega")
                 cycle["omega"] = {"skipped": "learn_applied"}
 
     if "omega" in actions:
-        if cooldown_remaining_seconds() > 0:
+        if not apply:
+            cycle["omega"] = {"skipped": "holdout"}
+        elif cooldown_remaining_seconds() > 0:
             cycle["omega"] = {"skipped": "cooldown"}
         else:
             started_omega = jobs_mod.run_omega()
@@ -214,6 +257,10 @@ def run_cycle(*, now: datetime | None = None) -> dict[str, Any]:
                 omega_applied = jobs_mod.last_job_applied()
                 cycle["omega"] = {"started": True, "applied": omega_applied}
                 if omega_applied:
+                    with _lock:
+                        _state["holdout_remaining"] = HOLDOUT_CYCLES
+                        holdout_remaining = HOLDOUT_CYCLES
+                    cycle["holdout_remaining"] = HOLDOUT_CYCLES
                     cycle["restarted"] = _maybe_restart(True) or cycle["restarted"]
             with _lock:
                 _state["last_omega_at"] = now.isoformat()
@@ -221,6 +268,7 @@ def run_cycle(*, now: datetime | None = None) -> dict[str, Any]:
     with _lock:
         _state["reason"] = "ran"
         _state["last_cycle"] = cycle
+        _state["holdout_remaining"] = holdout_remaining
         _state["next_at"] = (now + timedelta(minutes=learn_every_min())).isoformat()
         _persist()
     logger.info("autopilot cycle: %s", json.dumps(cycle, default=str))
@@ -255,12 +303,16 @@ def start_autopilot() -> None:
         _state["reason"] = "first_delay"
         _state["started_at"] = _utc_now().isoformat()
         _state["next_at"] = (_utc_now() + timedelta(minutes=first_delay_min())).isoformat()
+        if "holdout_remaining" not in _state:
+            _state["holdout_remaining"] = 0
         _persist()
         _thread = threading.Thread(target=_loop, daemon=True, name="omega-autopilot")
         _thread.start()
     logger.info(
-        "Autopilot on: first cycle in %sm, then learn every %sm, Omega every %sm (Demo only)",
+        "Autopilot on: first cycle in %sm, then learn every %sm, Omega every %sm "
+        "(Demo only; %s-cycle holdout after apply)",
         first_delay_min(),
         learn_every_min(),
         omega_every_min(),
+        HOLDOUT_CYCLES,
     )

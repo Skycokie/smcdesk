@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-ALLOWED_TOP = frozenset({"scoring", "risk", "session", "exits"})
+ALLOWED_TOP = frozenset({"scoring", "risk", "session", "exits", "symbols"})
 ALLOWED_SCORING = frozenset({"threshold", "weights"})
 ALLOWED_WEIGHTS = frozenset(
     {
@@ -38,6 +38,18 @@ def filter_proposal(raw: dict[str, Any] | None) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, val in (raw or {}).items():
         if key not in ALLOWED_TOP:
+            continue
+        if key == "symbols" and isinstance(val, list):
+            cleaned = [str(s).strip().upper().replace("/", "") for s in val if str(s).strip()]
+            # Deduplicate, preserve order
+            seen: set[str] = set()
+            symbols: list[str] = []
+            for s in cleaned:
+                if s not in seen:
+                    seen.add(s)
+                    symbols.append(s)
+            if len(symbols) >= 2:
+                out["symbols"] = symbols
             continue
         if key == "scoring" and isinstance(val, dict):
             scoring: dict[str, Any] = {}

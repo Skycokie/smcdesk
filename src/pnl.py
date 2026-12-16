@@ -7,6 +7,9 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
+MIN_EXITS_OK = 30
+MIN_WINRATE_OK = 0.50
+
 
 def _parse_ts(raw: str | None) -> datetime | None:
     if not raw:
@@ -85,7 +88,12 @@ def _by_symbol(exits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def _verdict(window_7d: dict[str, Any], mode: str) -> dict[str, Any]:
+def _verdict(
+    window_7d: dict[str, Any],
+    mode: str,
+    *,
+    window_48h: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     mode_l = (mode or "paper").lower().strip()
     if mode_l == "live":
         return {
@@ -98,9 +106,10 @@ def _verdict(window_7d: dict[str, Any], mode: str) -> dict[str, Any]:
     avg = window_7d.get("avg_pnl_pct")
     winrate = window_7d.get("winrate")
     reasons: list[str] = []
+    d2 = window_48h or {}
 
-    if exits < 10:
-        reasons.append(f"only {exits} Demo exits in 7d (need ≥10)")
+    if exits < MIN_EXITS_OK:
+        reasons.append(f"only {exits} Demo exits in 7d (need ≥{MIN_EXITS_OK})")
         return {
             "code": "too_few",
             "label": "Need more Demo trades",
@@ -111,9 +120,15 @@ def _verdict(window_7d: dict[str, Any], mode: str) -> dict[str, Any]:
     if avg is None or float(avg) <= 0:
         weak = True
         reasons.append(f"avg exit pnl {avg} ≤ 0")
-    if winrate is None or float(winrate) < 0.45:
+    if winrate is None or float(winrate) < MIN_WINRATE_OK:
         weak = True
-        reasons.append(f"winrate {winrate} < 45%")
+        reasons.append(f"winrate {winrate} < {int(MIN_WINRATE_OK * 100)}%")
+
+    d2_exits = int(d2.get("exits") or 0)
+    d2_avg = d2.get("avg_pnl_pct")
+    if d2_exits > 0 and (d2_avg is None or float(d2_avg) < 0):
+        weak = True
+        reasons.append(f"last 48h avg pnl {d2_avg} negative (n={d2_exits})")
 
     if weak:
         return {
@@ -122,15 +137,9 @@ def _verdict(window_7d: dict[str, Any], mode: str) -> dict[str, Any]:
             "reasons": reasons or ["Demo sample not healthy"],
         }
 
-    if float(winrate) < 0.50:
-        reasons.append(f"winrate {winrate} < 50%")
-        return {
-            "code": "weak",
-            "label": "Weak — stay on Demo",
-            "reasons": reasons,
-        }
-
     reasons.append(f"{exits} exits · avg {avg} · wr {winrate}")
+    if d2_exits:
+        reasons.append(f"48h avg {d2_avg} n={d2_exits}")
     return {
         "code": "ok_demo",
         "label": "Demo ok — Live still manual",
@@ -150,9 +159,11 @@ def build_pnl_snapshot(
     now_local = (now or datetime.now(timezone.utc)).astimezone(zone)
     today: date = now_local.date()
     cutoff_7d = now_local - timedelta(days=7)
+    cutoff_48h = now_local - timedelta(hours=48)
 
     exits_today: list[dict[str, Any]] = []
     exits_7d: list[dict[str, Any]] = []
+    exits_48h: list[dict[str, Any]] = []
 
     for row in rows:
         if not _is_exit_row(row):
@@ -167,9 +178,12 @@ def build_pnl_snapshot(
             exits_today.append(row)
         if local >= cutoff_7d:
             exits_7d.append(row)
+        if local >= cutoff_48h:
+            exits_48h.append(row)
 
     today_stats = _window_stats(exits_today)
     week_stats = _window_stats(exits_7d)
+    h48_stats = _window_stats(exits_48h)
     return {
         "timezone": str(zone),
         "as_of": now_local.isoformat(),
@@ -177,6 +191,7 @@ def build_pnl_snapshot(
         "note": "Exit pnl_pct from journal (price %), not account currency",
         "today": today_stats,
         "d7": week_stats,
+        "h48": h48_stats,
         "by_symbol": _by_symbol(exits_7d),
-        "verdict": _verdict(week_stats, mode),
+        "verdict": _verdict(week_stats, mode, window_48h=h48_stats),
     }

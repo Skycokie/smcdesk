@@ -28,6 +28,8 @@ def _current_knobs(cfg_path: Path) -> dict:
         "exits": {
             "take_profit_pct": (raw.get("exits") or {}).get("take_profit_pct", 0.0025)
         },
+        "symbols": list(raw.get("symbols") or []),
+        "assets_path": raw.get("assets_path") or "config/assets.pepperstone.yaml",
     }
 
 
@@ -80,7 +82,13 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(cfg_path)
     journal = ROOT / cfg.journal.path
     rows = _recent_rows(journal, args.hours)
-    mined = mine_mistakes(rows, current=_current_knobs(cfg_path))
+    knobs = _current_knobs(cfg_path)
+    mined = mine_mistakes(
+        rows,
+        current=knobs,
+        symbols=list(cfg.symbols),
+        assets_path=cfg.assets_path or knobs.get("assets_path"),
+    )
     print(json.dumps({"ok": True, "journal": str(journal), "hours": args.hours, **mined}, default=str, indent=2))
 
     if args.write_proposal and mined.get("patch"):

@@ -125,9 +125,21 @@ def apply_patch_safe(
     if mode != "paper":
         raise ApplyBlocked(f"Auto-learn refused: mode={mode} (paper only)")
 
+    # Symbols drops must stay on Pepperstone CFD registry and keep ≥2 names
+    if "symbols" in filtered:
+        from src.cfd_universe import filter_cfd_symbols
+
+        assets = raw.get("assets_path") or "config/assets.pepperstone.yaml"
+        ok, bad = filter_cfd_symbols(list(filtered["symbols"]), assets)
+        if bad:
+            raise ApplyBlocked("Unknown CFD symbols in patch: " + ", ".join(bad))
+        if len(ok) < 2:
+            raise ApplyBlocked("Symbol patch must keep at least 2 CFDs")
+        filtered["symbols"] = ok
+
     rem = 0 if skip_cooldown else cooldown_remaining_seconds(cooldown_min=cooldown_min)
     if rem > 0:
-        raise ApplyBlocked(f"Cooldown-learn cooldown active ({rem}s remaining)")
+        raise ApplyBlocked(f"Auto-learn cooldown active ({rem}s remaining)")
 
     merged = deep_merge(raw, filtered)
     result = {
@@ -148,6 +160,7 @@ def apply_patch_safe(
         "scoring": {"threshold": (raw.get("scoring") or {}).get("threshold")},
         "risk": {"notional_pct": (raw.get("risk") or {}).get("notional_pct")},
         "exits": {"take_profit_pct": (raw.get("exits") or {}).get("take_profit_pct")},
+        "symbols": list(raw.get("symbols") or []),
         "mode": raw.get("mode"),
     }
     bak = config_path.with_suffix(config_path.suffix + ".bak")
@@ -166,6 +179,7 @@ def apply_patch_safe(
         "scoring": {"threshold": (merged.get("scoring") or {}).get("threshold")},
         "risk": {"notional_pct": (merged.get("risk") or {}).get("notional_pct")},
         "exits": {"take_profit_pct": (merged.get("exits") or {}).get("take_profit_pct")},
+        "symbols": list(merged.get("symbols") or []),
         "mode": merged.get("mode"),
     }
     until = write_cooldown(cooldown_min=cooldown_min)
