@@ -84,6 +84,9 @@ class BrokerConfig(BaseModel):
     # Mode-aware Pepperstone accounts (paper→demo, live→live)
     demo_ctid_account_id: int | None = 49919437
     live_ctid_account_id: int | None = 49943929
+    # Human-facing cTrader traderLogin numbers (shown in Pepperstone app)
+    demo_platform_login: int | None = 5387960
+    live_platform_login: int | None = 2089355
     ctrader_redirect_uri: str = "http://localhost:8080/callback"
 
 

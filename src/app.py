@@ -299,7 +299,56 @@ def _session_state(cfg) -> dict:
     }
 
 
+def _platform_meta(cfg: AppConfig) -> dict[str, Any]:
+    """Where to look in the broker UI for the same positions as the dashboard."""
+    is_live = (cfg.mode or "paper").lower() == "live"
+    venue = (cfg.venue or "").lower()
+    display_mode = "live" if is_live else "demo"
+    if venue == "pepperstone":
+        login = (
+            cfg.broker.live_platform_login if is_live else cfg.broker.demo_platform_login
+        )
+        ctid = (
+            cfg.broker.live_ctid_account_id if is_live else cfg.broker.demo_ctid_account_id
+        )
+        label = "Live" if is_live else "Demo"
+        hint = (
+            f"Open cTrader on Pepperstone {label} login {login} "
+            f"(ctid {ctid}). Positions are real Open API fills on that account."
+        )
+        return {
+            "display_mode": display_mode,
+            "platform_login": login,
+            "ctid": ctid,
+            "platform_url": "https://app.ctrader.com",
+            "platform_hint": hint,
+            "demo_platform_login": cfg.broker.demo_platform_login,
+            "live_platform_login": cfg.broker.live_platform_login,
+        }
+    # Alpaca / other
+    url = (
+        "https://app.alpaca.markets"
+        if not is_live
+        else "https://app.alpaca.markets"
+    )
+    hint = (
+        "Open Alpaca paper at app.alpaca.markets (paper account)."
+        if not is_live
+        else "Open Alpaca live at app.alpaca.markets (live account)."
+    )
+    return {
+        "display_mode": display_mode,
+        "platform_login": None,
+        "ctid": None,
+        "platform_url": url,
+        "platform_hint": hint,
+        "demo_platform_login": None,
+        "live_platform_login": None,
+    }
+
+
 def _broker_offline(cfg, error: str | None) -> dict:
+    meta = _platform_meta(cfg)
     return {
         "connected": False,
         "mode": cfg.mode,
@@ -309,6 +358,7 @@ def _broker_offline(cfg, error: str | None) -> dict:
         "positions": [],
         "error": error,
         "stale": False,
+        **meta,
     }
 
 
@@ -337,6 +387,7 @@ def _broker_status(cfg) -> dict:
             account = broker.get_account()
             clock = broker.get_clock()
             positions = broker.get_positions()
+            meta = _platform_meta(cfg)
             payload = {
                 "connected": True,
                 "mode": broker.mode,
@@ -350,6 +401,7 @@ def _broker_status(cfg) -> dict:
                 "positions": positions,
                 "error": None,
                 "stale": False,
+                **meta,
             }
             _broker_status_cache = payload
             _broker_status_at = now
@@ -405,9 +457,10 @@ def _learning_status() -> dict:
 
 
 def _strategy_knobs(cfg: AppConfig) -> dict[str, Any]:
+    is_live = cfg.mode == "live"
     return {
         "mode": cfg.mode,
-        "display_mode": "live" if cfg.mode == "live" else "demo",
+        "display_mode": "live" if is_live else "demo",
         "threshold": cfg.scoring.threshold,
         "notional_pct": cfg.risk.notional_pct,
         "take_profit_pct": cfg.exits.take_profit_pct,
@@ -417,9 +470,14 @@ def _strategy_knobs(cfg: AppConfig) -> dict[str, Any]:
         "live_ctid": cfg.broker.live_ctid_account_id,
         "active_ctid": (
             cfg.broker.live_ctid_account_id
-            if cfg.mode == "live"
+            if is_live
             else cfg.broker.demo_ctid_account_id
         ),
+        "platform_login": (
+            cfg.broker.live_platform_login if is_live else cfg.broker.demo_platform_login
+        ),
+        "demo_platform_login": cfg.broker.demo_platform_login,
+        "live_platform_login": cfg.broker.live_platform_login,
     }
 
 
@@ -532,6 +590,14 @@ def build_payload(limit: int = 250) -> dict:
             ),
             "demo_ctid": cfg.broker.demo_ctid_account_id,
             "live_ctid": cfg.broker.live_ctid_account_id,
+            "demo_platform_login": cfg.broker.demo_platform_login,
+            "live_platform_login": cfg.broker.live_platform_login,
+            "platform_login": (
+                cfg.broker.live_platform_login
+                if cfg.mode == "live"
+                else cfg.broker.demo_platform_login
+            ),
+            "platform_url": "https://app.ctrader.com",
         },
         **_control_meta(cfg),
     }

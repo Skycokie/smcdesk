@@ -151,8 +151,9 @@ HTML = r"""<!DOCTYPE html>
     }
     input:focus, select:focus { outline: 1px solid #3a5a20; }
     .btn {
-      cursor: pointer; background: rgba(200,245,66,0.15); border-color: #3a5a20; color: var(--accent);
-      font-weight: 550;
+      cursor: pointer; background: rgba(200,245,66,0.15); border: 1px solid #3a5a20; color: var(--accent);
+      font-weight: 550; text-decoration: none; display: inline-flex; align-items: center;
+      border-radius: 10px; padding: 9px 12px; font-size: 13px;
     }
     .btn:hover { background: rgba(200,245,66,0.22); }
     .btn.ghost { background: transparent; color: var(--muted); }
@@ -277,6 +278,7 @@ HTML = r"""<!DOCTYPE html>
           <div class="stack">
             <section class="panel">
               <h2>Open positions</h2>
+              <div id="platformHint" class="empty" style="padding:8px 12px 0; font-size:12px;">—</div>
               <div id="positions" class="scroll sm"><div class="empty">Flat</div></div>
             </section>
             <section class="panel">
@@ -441,8 +443,15 @@ HTML = r"""<!DOCTYPE html>
       <section class="view" id="view-broker">
         <div class="view-head">
           <h1>Broker</h1>
-          <p>Connection status. Secrets stay in env — never shown here.</p>
+          <p>Connection status and where to see the same positions in the trader platform.</p>
         </div>
+        <section class="panel" style="margin-bottom:14px; padding:14px 16px;">
+          <h2>Platform</h2>
+          <p id="brokerPlatformHint" class="empty" style="margin:8px 0 12px;">—</p>
+          <div class="form-actions" style="margin:0;">
+            <a class="btn" id="brokerPlatformLink" href="https://app.ctrader.com" target="_blank" rel="noopener">Open cTrader</a>
+          </div>
+        </section>
         <section class="panel">
           <h2>Status</h2>
           <div class="kv" id="brokerKv"></div>
@@ -645,10 +654,12 @@ HTML = r"""<!DOCTYPE html>
         $("activeCtidPill").textContent = "ctid " + (kn.active_ctid || d.ctrader.account_id || "—");
       }
 
+      const platLogin = (d.broker && d.broker.platform_login) || (d.ctrader && d.ctrader.platform_login);
       $("overviewStrip").innerHTML = [
         `<span class="pill">${esc(d.config.path)}</span>`,
         `<span class="pill">${esc(d.session.now)} ${esc(d.session.timezone)}</span>`,
         `<span class="pill">thr ${esc(d.config.threshold)}</span>`,
+        platLogin ? `<span class="pill">${isLive ? "Live" : "Demo"} login ${esc(platLogin)}</span>` : "",
         d.session.killzone ? `<span class="pill live">killzone</span>` : "",
         d.session.entry_window ? `<span class="pill live">entries on</span>` : `<span class="pill">entries off</span>`,
       ].join("");
@@ -703,10 +714,25 @@ HTML = r"""<!DOCTYPE html>
         }).join("");
       }
 
-      const pos = d.broker.positions || [];
-      $("positions").innerHTML = pos.length
-        ? pos.map(p => `<div class="pos"><span>${esc(p.symbol)} · ${esc(p.side)}</span><span>qty ${esc(p.qty)}</span><span>@ ${esc(p.avg_entry_price)}</span></div>`).join("")
-        : `<div class="empty">Flat</div>`;
+      const b0 = d.broker || {};
+      const hint = b0.platform_hint || "";
+      if ($("platformHint")) {
+        $("platformHint").textContent = hint || "—";
+        $("platformHint").className = hint ? "" : "empty";
+        $("platformHint").style.cssText = "padding:8px 12px 0; font-size:12px; color:var(--muted);";
+      }
+      const pos = b0.positions || [];
+      const recentOrders = (d.recent_trades || []).filter(t => t.kind === "order");
+      if (pos.length) {
+        $("positions").innerHTML = pos.map(p => {
+          const pid = p.position_id != null ? `id ${esc(p.position_id)}` : "";
+          return `<div class="pos"><span>${esc(p.symbol)} · ${esc(p.side)}</span><span>lots ${esc(p.qty)}</span><span>@ ${esc(p.avg_entry_price)}</span><span class="mono">${pid}</span></div>`;
+        }).join("");
+      } else if (recentOrders.length) {
+        $("positions").innerHTML = `<div class="empty">Flat now — last ORDER may already be closed (scalp). Check History in the broker app on the same login.</div>`;
+      } else {
+        $("positions").innerHTML = `<div class="empty">Flat</div>`;
+      }
 
       const act = d.activity || [];
       $("activity").innerHTML = act.length
@@ -812,19 +838,37 @@ HTML = r"""<!DOCTYPE html>
 
       const b = d.broker || {};
       const ct = d.ctrader || {};
+      const venue = (b.venue || d.config.venue || "").toLowerCase();
+      if ($("brokerPlatformHint")) {
+        $("brokerPlatformHint").textContent = b.platform_hint || ct.platform_hint || "—";
+        $("brokerPlatformHint").className = (b.platform_hint || ct.platform_hint) ? "" : "empty";
+      }
+      if ($("brokerPlatformLink")) {
+        const link = $("brokerPlatformLink");
+        if (venue === "pepperstone") {
+          link.href = b.platform_url || ct.platform_url || "https://app.ctrader.com";
+          link.textContent = "Open cTrader";
+        } else {
+          link.href = b.platform_url || "https://app.alpaca.markets";
+          link.textContent = "Open Alpaca";
+        }
+      }
       $("brokerKv").innerHTML = [
         ["Connected", b.connected ? "yes" : "no"],
-        ["Mode", b.mode || d.config.mode],
+        ["Mode", (b.display_mode || (d.config.mode === "live" ? "live" : "demo"))],
         ["Venue", b.venue || d.config.venue],
+        ["Platform login", b.platform_login || ct.platform_login || "—"],
+        ["Demo login", ct.demo_platform_login || b.demo_platform_login || "—"],
+        ["Live login", ct.live_platform_login || b.live_platform_login || "—"],
+        ["Active ctid", b.ctid || ct.account_id || "—"],
+        ["Demo ctid", ct.demo_ctid || "—"],
+        ["Live ctid", ct.live_ctid || "—"],
         ["Equity", b.account ? money(b.account.equity) : "—"],
         ["Cash", b.account ? money(b.account.cash) : "—"],
         ["Positions", (b.positions || []).length],
         ["Market open", b.clock ? String(!!b.clock.is_open) : "—"],
         ["cTrader client id", ct.client_id_set ? "set" : "missing"],
         ["cTrader access token", ct.access_token_set ? "set" : "missing"],
-        ["Active ctid", ct.account_id || "—"],
-        ["Demo ctid", ct.demo_ctid || "—"],
-        ["Live ctid", ct.live_ctid || "—"],
         ["ALLOW_LIVE", d.allow_live ? "1" : "off"],
         ["OPENAI_API_KEY", d.openai_key_set ? "set" : "missing"],
         ["Runner alive", (d.jobs && d.jobs.runner_alive) ? "yes" : "no"],

@@ -136,6 +136,19 @@ def test_pepperstone_config_has_dual_accounts():
     cfg = load_config("config.pepperstone.yaml")
     assert cfg.broker.demo_ctid_account_id == 49919437
     assert cfg.broker.live_ctid_account_id == 49943929
+    assert cfg.broker.demo_platform_login == 5387960
+    assert cfg.broker.live_platform_login == 2089355
+
+
+def test_platform_meta_hint():
+    from src.app import _platform_meta
+
+    cfg = load_config("config.pepperstone.yaml")
+    meta = _platform_meta(cfg)
+    assert meta["display_mode"] == "demo"
+    assert meta["platform_login"] == 5387960
+    assert "5387960" in meta["platform_hint"]
+    assert meta["platform_url"] == "https://app.ctrader.com"
 
 
 def test_jobs_status_idle():

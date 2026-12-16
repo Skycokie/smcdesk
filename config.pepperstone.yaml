@@ -63,6 +63,8 @@ broker:
   preferred_feed: ctrader
   demo_ctid_account_id: 49919437
   live_ctid_account_id: 49943929
+  demo_platform_login: 5387960
+  live_platform_login: 2089355
   ctrader_redirect_uri: http://localhost:8080/callback
 journal:
   path: data/journal_pepperstone.jsonl
