@@ -471,11 +471,13 @@ def _strategy_knobs(cfg: AppConfig) -> dict[str, Any]:
 
 def _control_meta(cfg: AppConfig) -> dict[str, Any]:
     from src import jobs as jobs_mod
+    from src.autopilot import get_status as autopilot_status
 
     return {
         "allow_live": os.environ.get("ALLOW_LIVE") == "1",
         "openai_key_set": bool(os.environ.get("OPENAI_API_KEY")),
         "jobs": jobs_mod.get_status(),
+        "autopilot": autopilot_status(),
         "strategy_knobs": _strategy_knobs(cfg),
     }
 
@@ -824,6 +826,9 @@ def main() -> int:
     print(f"Dashboard at {url}")
     print(f"Config: {CONFIG_PATH}")
     print(f"Basic auth: {'required' if REQUIRE_BASIC_AUTH else 'off (localhost)'}")
+    from src.autopilot import start_autopilot
+
+    start_autopilot()
     if not args.no_open and HOST in ("127.0.0.1", "localhost"):
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:

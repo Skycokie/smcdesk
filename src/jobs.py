@@ -51,6 +51,30 @@ def get_status() -> dict[str, Any]:
         return out
 
 
+def wait_until_idle(*, timeout_sec: float = 620.0) -> dict[str, Any]:
+    """Block until the current job finishes (or timeout)."""
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        with _lock:
+            if _status.get("state") != "running":
+                return dict(_status)
+        time.sleep(0.4)
+    with _lock:
+        snap = dict(_status)
+    snap["error"] = snap.get("error") or "timeout waiting for job"
+    return snap
+
+
+def last_job_applied() -> bool:
+    """True when the finished job actually wrote a paper config patch."""
+    with _lock:
+        result = _status.get("result")
+        log_tail = str(_status.get("log_tail") or "")
+    if isinstance(result, dict) and result.get("applied"):
+        return True
+    return '"applied": true' in log_tail or '"applied":true' in log_tail
+
+
 def _read_runner_pid() -> int | None:
     if not RUNNER_PID_PATH.exists():
         return None

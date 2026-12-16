@@ -47,6 +47,8 @@ Dashboard (basic auth):
 
 Mount `/app/data` so journal, learning, proposals, and `data/runtime/config.pepperstone.yaml` survive redeploys.
 
+On Railway Demo, **autopilot** runs without clicks: every ~60m it mines the journal, every ~60m Omega coaches if `OPENAI_API_KEY` is set, applies paper-only knobs, then restarts the runner. Off on Live. Set `AUTO_LEARN=0` to disable.
+
 ## Learner
 
 Paper/Demo auto-apply only:

@@ -353,7 +353,7 @@ HTML = r"""<!DOCTYPE html>
       <section class="view" id="view-risk">
         <div class="view-head">
           <h1>Risk &amp; Mode</h1>
-          <p>Demo (paper) or Live account. Demo saves with one confirm; Live needs typing LIVE. Runner restarts after save.</p>
+          <p>Demo is where Omega learns knobs (threshold, notional, TP). Switch to Live keeps those knobs — only the account changes. Omega will not patch while Live. Live needs typing LIVE; runner restarts after save.</p>
         </div>
         <section class="panel" style="margin-bottom:14px; padding:14px 16px;">
           <h2>Account</h2>
@@ -444,8 +444,12 @@ HTML = r"""<!DOCTYPE html>
       <section class="view" id="view-omega">
         <div class="view-head">
           <h1>Omega</h1>
-          <p>Run coach and auto-learn from the dashboard. Applied patches only on Demo (paper).</p>
+          <p>On Demo, Omega learns from the journal by itself — auto-learn, coach, then restart. Live keeps the Demo knobs; Omega will not patch while Live.</p>
         </div>
+        <section class="panel" style="margin-bottom:14px; padding:14px 16px;">
+          <h2>Autopilot</h2>
+          <div id="autopilotStatus" class="empty">—</div>
+        </section>
         <section class="panel" style="margin-bottom:14px; padding:14px 16px;">
           <h2>Strategy knobs</h2>
           <div class="kv" id="strategyKnobs"></div>
@@ -838,6 +842,24 @@ HTML = r"""<!DOCTYPE html>
 
       const jobs = d.jobs || {};
       const jobBusy = jobs.state === "running";
+      const ap = d.autopilot || {};
+      if ($("autopilotStatus")) {
+        if (!ap.enabled) {
+          $("autopilotStatus").textContent = "Off (AUTO_LEARN=0). Manual buttons still work on Demo.";
+        } else if (d.config.mode === "live") {
+          $("autopilotStatus").textContent = "Paused on Live — Demo knobs kept, Omega will not patch. Switch to Demo to keep learning.";
+        } else {
+          const next = ap.next_at ? new Date(ap.next_at).toLocaleString() : "soon";
+          const last = ap.last_cycle && ap.last_cycle.decision
+            ? (ap.last_cycle.learn && ap.last_cycle.learn.applied
+              ? "last: applied + restarted runner"
+              : (ap.last_cycle.omega && ap.last_cycle.omega.applied
+                ? "last: Omega applied + restarted"
+                : "last: " + (ap.last_cycle.decision.reason || ap.reason || "idle")))
+            : (ap.reason || "waiting for first cycle");
+          $("autopilotStatus").textContent = `On · next ${next} · learn every ${ap.learn_every_min || 60}m · Omega every ${ap.omega_every_min || 60}m · ${last}`;
+        }
+      }
       if ($("jobStatus")) {
         $("jobStatus").textContent = jobBusy
           ? `Running: ${jobs.job || "…"}`
@@ -861,7 +883,7 @@ HTML = r"""<!DOCTYPE html>
         ? `Learn cooldown: ${Math.ceil(rem/60)} min remaining`
         : paper
           ? "Auto-learn ready (Demo / paper only)."
-          : "Auto-learn apply disabled on Live — proposals stay view-only.";
+          : "Live keeps Demo knobs — Omega will not patch. Proposals stay view-only.";
       const lev = learn.events || [];
       $("learnLog").innerHTML = lev.length
         ? lev.map(e => {

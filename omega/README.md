@@ -25,6 +25,8 @@ $env:OMEGA_MODEL="openai:gpt-4o-mini"
 ```bash
 npm run coach          # one cycle → proposals + auto-apply on paper (cooldown 60m)
 npm run coach:watch    # repeat every omega.json watchMinutes
+
+On Railway Demo the dashboard autopilot already loops learn + coach (AUTO_LEARN=0 to disable).
 ```
 
 Deterministic learner (no LLM):
