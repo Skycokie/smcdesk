@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class TimeframesConfig(BaseModel):
@@ -94,12 +94,16 @@ class JournalConfig(BaseModel):
     path: str = "data/journal.jsonl"
 
 
+ALLOWED_VENUES = frozenset({"pepperstone"})
+DEFAULT_CFD_SYMBOLS = ["EURUSD", "GBPUSD", "XAUUSD", "US500", "NAS100"]
+
+
 class AppConfig(BaseModel):
     mode: str = "paper"
-    venue: str = "stocks"  # stocks | crypto | htx | pepperstone
+    venue: str = "pepperstone"  # Pepperstone CFD (cTrader) only
     allow_short: bool = True
-    symbols: list[str] = Field(default_factory=lambda: ["SPY", "QQQ"])
-    assets_path: str | None = None  # AssetFlow registry YAML
+    symbols: list[str] = Field(default_factory=lambda: list(DEFAULT_CFD_SYMBOLS))
+    assets_path: str | None = "config/assets.pepperstone.yaml"
     timeframes: TimeframesConfig = Field(default_factory=TimeframesConfig)
     session: SessionConfig = Field(default_factory=SessionConfig)
     scoring: ScoringConfig = Field(default_factory=ScoringConfig)
@@ -108,13 +112,26 @@ class AppConfig(BaseModel):
     liquidity: LiquidityConfig = Field(default_factory=LiquidityConfig)
     ote: OteConfig = Field(default_factory=OteConfig)
     broker: BrokerConfig = Field(default_factory=BrokerConfig)
-    journal: JournalConfig = Field(default_factory=JournalConfig)
+    journal: JournalConfig = Field(
+        default_factory=lambda: JournalConfig(path="data/journal_pepperstone.jsonl")
+    )
+
+    @field_validator("venue")
+    @classmethod
+    def _venue_pepperstone_only(cls, value: str) -> str:
+        v = (value or "pepperstone").lower().strip()
+        if v not in ALLOWED_VENUES:
+            raise ValueError(
+                f"venue={value!r} is not supported — this desk is Pepperstone CFD only "
+                f"(set venue: pepperstone)."
+            )
+        return v
 
 
 def load_config(path: str | Path | None = None) -> AppConfig:
-    """Load config.yaml from project root (or given path)."""
+    """Load Pepperstone config (default config.pepperstone.yaml)."""
     if path is None:
-        path = Path(__file__).resolve().parent.parent / "config.yaml"
+        path = Path(__file__).resolve().parent.parent / "config.pepperstone.yaml"
     else:
         path = Path(path)
 

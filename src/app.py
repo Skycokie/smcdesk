@@ -125,7 +125,17 @@ def _merge_config_patch(raw: dict[str, Any], patch: dict[str, Any]) -> dict[str,
                 cleaned = [str(s).strip().upper() for s in value if str(s).strip()]
                 if not cleaned:
                     raise ValueError("symbols must be a non-empty list")
-                merged["symbols"] = cleaned
+                from src.cfd_universe import filter_cfd_symbols
+
+                assets = merged.get("assets_path") or "config/assets.pepperstone.yaml"
+                ok, bad = filter_cfd_symbols(cleaned, assets)
+                if bad:
+                    raise ValueError(
+                        "Pepperstone CFD only — unknown symbols: " + ", ".join(bad)
+                    )
+                if not ok:
+                    raise ValueError("symbols must include at least one CFD from assets.pepperstone.yaml")
+                merged["symbols"] = ok
             elif key == "allow_short":
                 merged["allow_short"] = bool(value)
             else:
@@ -300,50 +310,28 @@ def _session_state(cfg) -> dict:
 
 
 def _platform_meta(cfg: AppConfig) -> dict[str, Any]:
-    """Where to look in the broker UI for the same positions as the dashboard."""
+    """Where to look in cTrader for the same Pepperstone CFD positions."""
     is_live = (cfg.mode or "paper").lower() == "live"
-    venue = (cfg.venue or "").lower()
     display_mode = "live" if is_live else "demo"
-    if venue == "pepperstone":
-        login = (
-            cfg.broker.live_platform_login if is_live else cfg.broker.demo_platform_login
-        )
-        ctid = (
-            cfg.broker.live_ctid_account_id if is_live else cfg.broker.demo_ctid_account_id
-        )
-        label = "Live" if is_live else "Demo"
-        hint = (
-            f"Open cTrader on Pepperstone {label} login {login} "
-            f"(ctid {ctid}). Positions are real Open API fills on that account."
-        )
-        return {
-            "display_mode": display_mode,
-            "platform_login": login,
-            "ctid": ctid,
-            "platform_url": "https://app.ctrader.com",
-            "platform_hint": hint,
-            "demo_platform_login": cfg.broker.demo_platform_login,
-            "live_platform_login": cfg.broker.live_platform_login,
-        }
-    # Alpaca / other
-    url = (
-        "https://app.alpaca.markets"
-        if not is_live
-        else "https://app.alpaca.markets"
+    login = (
+        cfg.broker.live_platform_login if is_live else cfg.broker.demo_platform_login
     )
+    ctid = (
+        cfg.broker.live_ctid_account_id if is_live else cfg.broker.demo_ctid_account_id
+    )
+    label = "Live" if is_live else "Demo"
     hint = (
-        "Open Alpaca paper at app.alpaca.markets (paper account)."
-        if not is_live
-        else "Open Alpaca live at app.alpaca.markets (live account)."
+        f"Open cTrader on Pepperstone {label} login {login} "
+        f"(ctid {ctid}). CFD positions are Open API fills on that account."
     )
     return {
         "display_mode": display_mode,
-        "platform_login": None,
-        "ctid": None,
-        "platform_url": url,
+        "platform_login": login,
+        "ctid": ctid,
+        "platform_url": "https://app.ctrader.com",
         "platform_hint": hint,
-        "demo_platform_login": None,
-        "live_platform_login": None,
+        "demo_platform_login": cfg.broker.demo_platform_login,
+        "live_platform_login": cfg.broker.live_platform_login,
     }
 
 

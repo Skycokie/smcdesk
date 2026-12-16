@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
 from src.assetflow import apply_profile, compute_flow, load_registry, position_size_lots
 from src.broker import LiveTradingBlocked
 from src.broker_pepperstone import create_broker
+from src.cfd_universe import filter_cfd_symbols
 from src.config import load_config
 from src.engine import analyze_symbol
 from src.exits import structure_invalidated, take_profit_hit
@@ -194,11 +195,25 @@ def run_once(broker, cfg, journal: Journal, risk: RiskState) -> None:
     risk.roll_day(now.date(), equity)
     risk.update_halt(cfg.risk.daily_halt_pct, current_equity=equity)
 
-    venue = (cfg.venue or "stocks").lower()
-    crypto = venue == "crypto"
-    pepperstone = venue == "pepperstone"
+    venue = (cfg.venue or "pepperstone").lower()
+    if venue != "pepperstone":
+        logger.error("Runner refused venue=%s — Pepperstone CFD only", venue)
+        journal.log_info("venue_refused", venue=venue)
+        return
+    pepperstone = True
+    crypto = False
     scalp = _is_scalp(cfg)
-    registry = load_registry(cfg.assets_path) if (pepperstone or cfg.assets_path) else None
+    registry = load_registry(cfg.assets_path) if cfg.assets_path else None
+    ok_syms, bad_syms = filter_cfd_symbols(list(cfg.symbols), cfg.assets_path)
+    if bad_syms:
+        logger.warning("Skipping non-CFD symbols (not in AssetFlow registry): %s", bad_syms)
+        journal.log_info("symbols_skipped_not_cfd", symbols=bad_syms)
+    if not ok_syms:
+        logger.error("No Pepperstone CFD symbols left to trade")
+        journal.log_info("no_cfd_symbols")
+        return
+    # Restrict this poll to registry CFDs only
+    cfg = cfg.model_copy(update={"symbols": ok_syms})
 
     if risk.halted:
         logger.warning("Daily halt active — no new entries")
@@ -467,16 +482,27 @@ def run_loop(
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="SMC paper trading runner")
-    p.add_argument("--config", default=None)
+    p = argparse.ArgumentParser(description="SMC Pepperstone CFD paper trading runner")
+    p.add_argument("--config", default=None, help="Defaults to config.pepperstone.yaml")
     p.add_argument("--once", action="store_true", help="Single evaluation pass")
     p.add_argument("--poll", type=int, default=15, help="Seconds between loops")
     args = p.parse_args(argv)
 
     cfg = load_config(args.config)
+    ok_syms, bad_syms = filter_cfd_symbols(list(cfg.symbols), cfg.assets_path)
+    if bad_syms:
+        logger.warning("Config symbols not in CFD registry (ignored): %s", bad_syms)
+    if not ok_syms:
+        logger.error("No valid Pepperstone CFD symbols in config")
+        return 1
+    cfg = cfg.model_copy(update={"symbols": ok_syms})
+
     try:
         broker = create_broker(cfg)
     except LiveTradingBlocked as exc:
+        logger.error("%s", exc)
+        return 2
+    except ValueError as exc:
         logger.error("%s", exc)
         return 2
 

@@ -598,10 +598,10 @@ class PepperstoneBroker:
 
 
 def create_broker(config: AppConfig, transport: Any | None = None):
-    """Factory: Alpaca Broker or PepperstoneBroker by venue."""
-    venue = (config.venue or "stocks").lower()
-    if venue == "pepperstone":
-        return PepperstoneBroker(config, transport=transport)
-    from src.broker import Broker
-
-    return Broker(config)
+    """Pepperstone CFD only — refuses Alpaca / other venues."""
+    venue = (config.venue or "pepperstone").lower()
+    if venue != "pepperstone":
+        raise ValueError(
+            f"create_broker refused venue={venue!r}: SMC Desk trades Pepperstone CFDs only."
+        )
+    return PepperstoneBroker(config, transport=transport)

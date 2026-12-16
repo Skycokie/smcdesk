@@ -1,6 +1,8 @@
 # SMC Desk
 
-Pepperstone (cTrader) SMC scalp paper runner + local/cloud dashboard + Omega coach + mistake learner.
+Pepperstone (cTrader) **CFD-only** SMC scalp runner + dashboard + Omega coach + mistake learner.
+
+Alpaca / stocks / crypto venues are not used. Symbols must exist in `config/assets.pepperstone.yaml` (FX, metals, indices, energy CFDs).
 
 ## Local
 
@@ -9,42 +11,45 @@ Pepperstone (cTrader) SMC scalp paper runner + local/cloud dashboard + Omega coa
 .\.venv\Scripts\python.exe -m src.runner --config config.pepperstone.yaml --poll 15
 ```
 
-Secrets live in `.env` (never commit): `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `CTRADER_ACCESS_TOKEN`.
+Secrets in `.env` (never commit): `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `CTRADER_ACCESS_TOKEN`.
 
-Optional account overrides: `CTRADER_DEMO_ACCOUNT_ID`, `CTRADER_LIVE_ACCOUNT_ID` (defaults come from `config.pepperstone.yaml`: demo `49919437`, live `49943929`).
+Optional: `CTRADER_DEMO_ACCOUNT_ID`, `CTRADER_LIVE_ACCOUNT_ID` (defaults in `config.pepperstone.yaml`: demo ctid `49919437` / login `5387960`, live ctid `49943929` / login `2089355`).
+
+Check wiring:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\check_env.py config.pepperstone.yaml
+```
 
 ## Railway (24/7)
 
-Start command: `bash scripts/railway_start.sh` (runner + dashboard on `$PORT`).
+Start: `bash scripts/railway_start.sh` (runner + dashboard on `$PORT`).
 
-From the dashboard (basic auth) you can:
+Dashboard (basic auth):
 
-- Switch **Demo / Live** (Risk & Mode) — Live requires typing `LIVE`
-- **Restart runner** after config changes
-- **Run Auto-learn** and **Run Omega coach** (Omega tab)
-- See strategy knobs and learning before→after patches
+- **Demo / Live** (Risk & Mode) — Live requires typing `LIVE`
+- **Restart runner**, **Auto-learn**, **Omega coach**
+- Positions + cTrader login hint (open Demo `5387960` in Pepperstone to see the same CFDs)
 
-### Required env vars
+### Required env
 
 - `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `CTRADER_ACCESS_TOKEN`
-- `DASHBOARD_USER`, `DASHBOARD_PASSWORD` (HTTP basic auth — required on public bind)
+- `DASHBOARD_USER`, `DASHBOARD_PASSWORD`
 
-### Optional env vars
+### Optional env
 
-- `OPENAI_API_KEY` — required for **Run Omega coach**
-- `ALLOW_LIVE=1` — required for Live trading (set in Railway; not toggled from the UI)
-- `CTRADER_DEMO_ACCOUNT_ID` / `CTRADER_LIVE_ACCOUNT_ID` — override config defaults
-- `SMC_CONFIG` — defaults to runtime overlay when present
-- `SMC_POLL_SECONDS` — runner poll interval (default `15`)
-- `OMEGA_MODEL` — default `openai:gpt-4o-mini`
+- `OPENAI_API_KEY` — Omega coach
+- `ALLOW_LIVE=1` — Live CFDs only
+- `CTRADER_DEMO_ACCOUNT_ID` / `CTRADER_LIVE_ACCOUNT_ID`
+- `SMC_CONFIG`, `SMC_POLL_SECONDS`, `OMEGA_MODEL`
 
 ### Volume
 
-Attach a volume at `/app/data` so journal, learning log, proposals, and **`data/runtime/config.pepperstone.yaml`** survive redeploys. Without it, strategy knobs applied by learn/Omega are lost on redeploy.
+Mount `/app/data` so journal, learning, proposals, and `data/runtime/config.pepperstone.yaml` survive redeploys.
 
 ## Learner
 
-Paper-only auto-apply (Live is refused). Prefer the dashboard buttons, or:
+Paper/Demo auto-apply only:
 
 ```powershell
 .\.venv\Scripts\python.exe -m src.learn --config config.pepperstone.yaml --hours 24 --dry-run
@@ -53,7 +58,7 @@ Paper-only auto-apply (Live is refused). Prefer the dashboard buttons, or:
 
 ## Omega coach
 
-Needs Node ≥ 22.18 and `OPENAI_API_KEY`. On Railway the image installs `omega/` deps; locally:
+Node ≥ 22 + `OPENAI_API_KEY`:
 
 ```powershell
 cd omega

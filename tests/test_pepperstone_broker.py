@@ -120,10 +120,15 @@ def test_create_broker_factory_pepperstone(pepper_cfg):
     assert isinstance(broker, PepperstoneBroker)
 
 
-def test_create_broker_factory_alpaca_path():
-    cfg = AppConfig(venue="stocks", mode="paper")
-    # Without Alpaca keys, Broker init fails — only check routing intent via venue branch
-    assert (cfg.venue or "").lower() != "pepperstone"
+def test_create_broker_refuses_non_pepperstone():
+    import pytest
+
+    with pytest.raises(ValueError, match="pepperstone"):
+        AppConfig(venue="stocks", mode="paper")
+    # Bypass validator — factory must still refuse
+    cfg = AppConfig.model_construct(venue="stocks", mode="paper")
+    with pytest.raises(ValueError, match="Pepperstone CFD"):
+        create_broker(cfg)
 
 
 def test_weekend_clock(pepper_cfg, monkeypatch):

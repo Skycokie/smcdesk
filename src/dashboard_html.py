@@ -396,7 +396,7 @@ HTML = r"""<!DOCTYPE html>
       <section class="view" id="view-symbols">
         <div class="view-head">
           <h1>Symbols</h1>
-          <p>Universe the runner scans. AssetFlow registry path is read-only.</p>
+          <p>Pepperstone CFD only — symbols must exist in <span class="mono">config/assets.pepperstone.yaml</span> (FX, metal, index, energy).</p>
         </div>
         <div class="panel" style="padding:16px;">
           <div class="label">AssetFlow</div>
@@ -845,13 +845,8 @@ HTML = r"""<!DOCTYPE html>
       }
       if ($("brokerPlatformLink")) {
         const link = $("brokerPlatformLink");
-        if (venue === "pepperstone") {
-          link.href = b.platform_url || ct.platform_url || "https://app.ctrader.com";
-          link.textContent = "Open cTrader";
-        } else {
-          link.href = b.platform_url || "https://app.alpaca.markets";
-          link.textContent = "Open Alpaca";
-        }
+        link.href = b.platform_url || ct.platform_url || "https://app.ctrader.com";
+        link.textContent = "Open cTrader";
       }
       $("brokerKv").innerHTML = [
         ["Connected", b.connected ? "yes" : "no"],

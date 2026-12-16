@@ -37,7 +37,31 @@ def test_merge_whitelist_and_reject_unknown(tmp_path: Path, monkeypatch):
         assert "broker" in str(exc)
 
 
+def test_reject_non_cfd_symbols(tmp_path: Path, monkeypatch):
+    cfg = {
+        "mode": "paper",
+        "venue": "pepperstone",
+        "symbols": ["EURUSD"],
+        "assets_path": "config/assets.pepperstone.yaml",
+        "exits": {"mode": "scalp", "take_profit_pct": 0.0025},
+        "scoring": {"threshold": 8},
+        "risk": {"notional_pct": 0.02},
+        "journal": {"path": "data/j.jsonl"},
+    }
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    monkeypatch.setattr(dash, "CONFIG_PATH", str(path))
+    monkeypatch.setattr(dash, "RESTART_REQUIRED", False)
+
+    try:
+        dash._merge_config_patch(cfg, {"symbols": ["EURUSD", "SPY"]})
+        assert False, "expected ValueError"
+    except ValueError as exc:
+        assert "SPY" in str(exc)
+
+
 def test_live_requires_confirm(tmp_path: Path, monkeypatch):
+
     cfg = {
         "mode": "paper",
         "venue": "pepperstone",

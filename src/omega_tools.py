@@ -221,19 +221,19 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     js = sub.add_parser("journal-summary")
-    js.add_argument("--path", default="data/journal_crypto.jsonl")
+    js.add_argument("--path", default="data/journal_pepperstone.jsonl")
     js.add_argument("--hours", type=float, default=24.0)
 
     jt = sub.add_parser("journal-tail")
-    jt.add_argument("--path", default="data/journal_crypto.jsonl")
+    jt.add_argument("--path", default="data/journal_pepperstone.jsonl")
     jt.add_argument("--n", type=int, default=50)
 
     sc = sub.add_parser("scan")
-    sc.add_argument("--config", default="config.alpaca-crypto.yaml")
+    sc.add_argument("--config", default="config.pepperstone.yaml")
     sc.add_argument("--lookback", type=int, default=180)
 
     ac = sub.add_parser("account")
-    ac.add_argument("--config", default="config.alpaca-crypto.yaml")
+    ac.add_argument("--config", default="config.pepperstone.yaml")
 
     pr = sub.add_parser("profiles")
     pr.add_argument("--assets", default="config/assets.pepperstone.yaml")

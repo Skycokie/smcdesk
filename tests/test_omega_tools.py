@@ -106,7 +106,7 @@ def test_apply_dry_run(tmp_path):
     )
     cfg = tmp_path / "cfg.yaml"
     cfg.write_text(
-        (ROOT / "config.alpaca-crypto.yaml").read_text(encoding="utf-8"),
+        (ROOT / "config.pepperstone.yaml").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     code = apply_main([str(prop), "--config", str(cfg), "--dry-run"])

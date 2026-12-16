@@ -1,4 +1,4 @@
-"""Verify .env keys without printing secrets."""
+"""Verify Pepperstone / cTrader .env keys without printing secrets."""
 
 from __future__ import annotations
 
@@ -23,50 +23,48 @@ def _mask(value: str | None) -> str:
 
 def main() -> int:
     Broker._load_dotenv()
-    key = (
-        os.environ.get("APCA_API_KEY_ID")
-        or os.environ.get("ALPACA_API_KEY_ID")
-        or os.environ.get("ALPACA_API_KEY")
-    )
-    secret = (
-        os.environ.get("APCA_API_SECRET_KEY")
-        or os.environ.get("ALPACA_API_SECRET_KEY")
-        or os.environ.get("ALPACA_API_SECRET")
-    )
-    print("Alpaca key:", _mask(key))
-    print("Alpaca secret:", _mask(secret))
-    print("HTX access:", _mask(os.environ.get("HTX_ACCESS_KEY")))
     print("CTRADER_CLIENT_ID:", _mask(os.environ.get("CTRADER_CLIENT_ID")))
     print("CTRADER_CLIENT_SECRET:", _mask(os.environ.get("CTRADER_CLIENT_SECRET")))
     print("CTRADER_ACCESS_TOKEN:", _mask(os.environ.get("CTRADER_ACCESS_TOKEN")))
-    print("CTRADER_ACCOUNT_ID:", os.environ.get("CTRADER_ACCOUNT_ID") or "missing")
-    print("ALLOW_LIVE:", os.environ.get("ALLOW_LIVE") or "not set (good)")
+    print(
+        "CTRADER_DEMO_ACCOUNT_ID:",
+        os.environ.get("CTRADER_DEMO_ACCOUNT_ID")
+        or os.environ.get("CTRADER_ACCOUNT_ID")
+        or "missing (config default ok)",
+    )
+    print(
+        "CTRADER_LIVE_ACCOUNT_ID:",
+        os.environ.get("CTRADER_LIVE_ACCOUNT_ID") or "missing (config default ok)",
+    )
+    print("ALLOW_LIVE:", os.environ.get("ALLOW_LIVE") or "not set (Demo/paper OK)")
+    print("OPENAI_API_KEY:", _mask(os.environ.get("OPENAI_API_KEY")))
 
-    if key and key.startswith("PK"):
-        print("Key prefix: PK (paper) — OK")
-    elif key and key.startswith("AK"):
-        print("Key prefix: AK (live) — runner stays paper unless mode=live AND ALLOW_LIVE=1")
-    elif key:
-        print("Key prefix: unknown — check that this is a paper key")
-
-    cfg_path = sys.argv[1] if len(sys.argv) > 1 else None
+    cfg_path = sys.argv[1] if len(sys.argv) > 1 else "config.pepperstone.yaml"
     cfg = load_config(cfg_path)
     print("Config mode:", cfg.mode, "venue:", cfg.venue)
+    print("Symbols:", ", ".join(cfg.symbols))
+    print("Assets:", cfg.assets_path)
 
-    if (cfg.venue or "").lower() == "pepperstone":
-        from src.broker_pepperstone import create_broker
+    if (cfg.venue or "").lower() != "pepperstone":
+        print("Refused: venue must be pepperstone (CFD desk only)")
+        return 1
 
-        try:
-            broker = create_broker(cfg)
-        except Exception as exc:
-            print("Pepperstone broker not connected:", exc)
-            print("Run: python scripts/pepperstone_oauth.py")
-            return 1
-    else:
-        if not key or not secret:
-            print("Alpaca credentials missing — skip live account probe")
-            return 0
-        broker = Broker(cfg)
+    from src.broker_pepperstone import create_broker
+    from src.cfd_universe import filter_cfd_symbols
+
+    ok, bad = filter_cfd_symbols(list(cfg.symbols), cfg.assets_path)
+    if bad:
+        print("Non-CFD symbols (will be skipped):", ", ".join(bad))
+    if not ok:
+        print("No valid CFD symbols in config")
+        return 1
+
+    try:
+        broker = create_broker(cfg)
+    except Exception as exc:
+        print("Pepperstone broker not connected:", exc)
+        print("Run: python scripts/pepperstone_oauth.py")
+        return 1
 
     account = broker.get_account()
     clock = broker.get_clock()
@@ -76,7 +74,6 @@ def main() -> int:
     print("Shorting:", account["shorting_enabled"])
     print("Trading blocked:", account["trading_blocked"])
     print("Market open:", clock["is_open"])
-    print("Next open:", clock.get("next_open"))
     print("Broker mode:", broker.mode)
     print("Feed:", getattr(broker, "feed", "?"))
     return 0
