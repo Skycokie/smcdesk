@@ -535,9 +535,16 @@ def _recent_trades(rows: list[dict], limit: int = 5) -> list[dict]:
 def build_payload(limit: int = 250) -> dict:
     cfg = load_config(_config_file())
     journal_path = ROOT / cfg.journal.path
-    rows = _read_journal(journal_path, limit=max(limit, 500))
+    rows = _read_journal(journal_path, limit=max(limit, 2000))
     setups = [r for r in rows if r.get("event") == "setup"]
     exits_cfg = getattr(cfg, "exits", None)
+    from src.pnl import build_pnl_snapshot
+
+    pnl = build_pnl_snapshot(
+        rows,
+        tz=cfg.session.timezone,
+        mode=cfg.mode,
+    )
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "restart_required": RESTART_REQUIRED,
@@ -562,6 +569,7 @@ def build_payload(limit: int = 250) -> dict:
         "session": _session_state(cfg),
         "broker": _broker_status(cfg),
         "summary": _summarize(rows),
+        "pnl": pnl,
         "setups": _format_setups(setups, limit),
         "activity": _activity(rows, limit=50),
         "recent_trades": _recent_trades(rows, limit=5),

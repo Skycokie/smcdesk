@@ -23,7 +23,7 @@ HTML = r"""<!DOCTYPE html>
       --warn: #f0c24b;
       --chip: #143028;
       --side: #0a1612;
-      --side-w: 220px;
+      --side-w: 260px;
     }
     * { box-sizing: border-box; }
     body {
@@ -61,6 +61,30 @@ HTML = r"""<!DOCTYPE html>
     }
     .pill.live { border-color: #3a5a20; color: var(--accent); }
     .pill.warn { border-color: #6a5a20; color: var(--warn); }
+    .side-pnl {
+      margin-top: 4px; padding: 10px 10px 12px; border-radius: 12px;
+      border: 1px solid var(--line); background: rgba(14, 28, 22, 0.72);
+      display: grid; gap: 8px;
+    }
+    .side-pnl .label { margin: 0; }
+    .side-pnl-row {
+      display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
+      font-family: "IBM Plex Mono", monospace; font-size: 11px;
+    }
+    .side-pnl-row span:last-child { color: var(--text); text-align: right; }
+    .side-pnl-syms {
+      display: grid; gap: 4px; max-height: 120px; overflow: auto;
+      font-family: "IBM Plex Mono", monospace; font-size: 10px; color: var(--muted);
+    }
+    .side-pnl-syms div { display: flex; justify-content: space-between; gap: 6px; }
+    .side-verdict {
+      font-size: 11px; line-height: 1.35; padding: 8px 9px; border-radius: 10px;
+      border: 1px solid var(--line); background: var(--chip);
+      font-family: "IBM Plex Mono", monospace;
+    }
+    .side-verdict.ok { border-color: #3a5a20; color: var(--accent); }
+    .side-verdict.weak { border-color: #6a5a20; color: var(--warn); }
+    .side-verdict.live { border-color: #6a3038; color: var(--short); }
     nav { display: grid; gap: 4px; margin-top: 8px; }
     .nav-btn {
       appearance: none; border: 1px solid transparent; background: transparent;
@@ -221,6 +245,13 @@ HTML = r"""<!DOCTYPE html>
             <span class="pill" id="sideVenue">—</span>
             <span class="pill" id="sideExit">—</span>
           </div>
+        </div>
+        <div class="side-pnl" id="sidePnl">
+          <div class="label">P&amp;L (exit %)</div>
+          <div class="side-pnl-row"><span>Today</span><span id="pnlToday">—</span></div>
+          <div class="side-pnl-row"><span>7d</span><span id="pnl7d">—</span></div>
+          <div class="side-pnl-syms" id="pnlBySymbol"><div class="empty">No exits yet</div></div>
+          <div class="side-verdict" id="pnlVerdict">Need more Demo trades</div>
         </div>
       </div>
       <nav id="nav">
@@ -572,6 +603,43 @@ HTML = r"""<!DOCTYPE html>
       return cur === "live" || patch.mode === "live";
     }
 
+    function fmtPct(v) {
+      if (v == null || Number.isNaN(Number(v))) return "—";
+      const n = Number(v) * 100;
+      const sign = n > 0 ? "+" : "";
+      return sign + n.toFixed(2) + "%";
+    }
+
+    function fmtWindow(w) {
+      if (!w || !w.exits) return "0 exits";
+      const wr = w.winrate == null ? "—" : Math.round(Number(w.winrate) * 100) + "%";
+      return `${w.wins || 0}W/${w.losses || 0}L · ${wr} · ${fmtPct(w.avg_pnl_pct)}`;
+    }
+
+    function renderPnl(pnl) {
+      if (!$("pnlToday") || !pnl) return;
+      $("pnlToday").textContent = fmtWindow(pnl.today);
+      $("pnlToday").className = (pnl.today && pnl.today.avg_pnl_pct > 0) ? "ok" : ((pnl.today && pnl.today.avg_pnl_pct < 0) ? "bad" : "");
+      $("pnl7d").textContent = fmtWindow(pnl.d7);
+      $("pnl7d").className = (pnl.d7 && pnl.d7.avg_pnl_pct > 0) ? "ok" : ((pnl.d7 && pnl.d7.avg_pnl_pct < 0) ? "bad" : "");
+      const syms = pnl.by_symbol || [];
+      $("pnlBySymbol").innerHTML = syms.length
+        ? syms.slice(0, 8).map(s => {
+            const wr = s.winrate == null ? "—" : Math.round(Number(s.winrate) * 100) + "%";
+            const cls = s.sum_pnl_pct > 0 ? "ok" : (s.sum_pnl_pct < 0 ? "bad" : "");
+            return `<div><span>${esc(s.symbol)} ${s.wins || 0}W/${s.losses || 0}L</span><span class="${cls}">${fmtPct(s.sum_pnl_pct)} · ${wr}</span></div>`;
+          }).join("")
+        : `<div class="empty">No exits yet</div>`;
+      const v = pnl.verdict || {};
+      const el = $("pnlVerdict");
+      el.textContent = v.label || "—";
+      el.title = (v.reasons || []).join(" · ");
+      el.className = "side-verdict";
+      if (v.code === "ok_demo") el.classList.add("ok");
+      else if (v.code === "already_live") el.classList.add("live");
+      else el.classList.add("weak");
+    }
+
     function openConfirm(patch, title, text) {
       pendingPatch = patch;
       confirmStep = 1;
@@ -643,6 +711,7 @@ HTML = r"""<!DOCTYPE html>
       $("sideMode").classList.toggle("live", !isLive);
       $("sideVenue").textContent = d.config.venue || "—";
       $("sideExit").textContent = d.config.exit_mode || "—";
+      renderPnl(d.pnl);
       if ($("allowLivePill")) {
         const al = !!(d.allow_live);
         $("allowLivePill").textContent = al ? "ALLOW_LIVE ok" : "ALLOW_LIVE off";
