@@ -9,7 +9,8 @@ import yaml
 
 from src.learning.apply_safe import ApplyBlocked, apply_patch_safe
 from src.learning.mistakes import mine_mistakes
-from src.learning.proposal_filter import filter_proposal
+from src.learning.proposal_filter import filter_proposal, sanitize_killzones
+from src.config import load_config
 
 
 def _exit(symbol: str, reason: str, pnl: float, i: int = 0) -> dict:
@@ -102,7 +103,30 @@ def test_mine_keeps_universe_when_drop_would_leave_under_two():
     assert any("≥2" in r or "keep universe" in r for r in out["evidence"]["reasons"])
 
 
+def test_sanitize_killzones_rejects_names():
+    assert sanitize_killzones(["London", "New York"]) is None
+    assert sanitize_killzones([["09:00", "12:00"], ["14:30", "17:00"]]) == [
+        ["09:00", "12:00"],
+        ["14:30", "17:00"],
+    ]
+    patch = filter_proposal({"session": {"killzones": ["London", "New York"]}})
+    assert patch == {}
+
+
+def test_load_config_repairs_bad_killzones(tmp_path: Path):
+    cfg = tmp_path / "config.pepperstone.yaml"
+    cfg.write_text(
+        "mode: paper\nvenue: pepperstone\nsession:\n  killzones:\n  - London\n  - New York\n",
+        encoding="utf-8",
+    )
+    loaded = load_config(cfg)
+    assert loaded.session.killzones == [["09:00", "12:00"], ["14:30", "17:00"]]
+    reloaded = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    assert reloaded["session"]["killzones"][0] == ["09:00", "12:00"]
+
+
 def test_apply_refuses_live(tmp_path: Path):
+
     cfg = tmp_path / "cfg.yaml"
     cfg.write_text("mode: live\nscoring:\n  threshold: 8\n", encoding="utf-8")
     try:

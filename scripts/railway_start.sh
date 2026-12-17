@@ -22,6 +22,10 @@ else
 fi
 export SMC_CONFIG="${CONFIG}"
 
+# Repair bad Omega killzones (e.g. London/New York strings) before boot
+echo "Repairing config if needed: ${CONFIG}"
+python -c "from src.config import load_config; load_config('${CONFIG}'); print('config ok')"
+
 POLL="${SMC_POLL_SECONDS:-15}"
 
 echo "Starting runner config=${CONFIG} poll=${POLL}"

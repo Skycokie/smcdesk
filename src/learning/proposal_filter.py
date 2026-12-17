@@ -34,6 +34,29 @@ ALLOWED_EXITS = frozenset({"take_profit_pct", "mode"})
 ALLOWED_SESSION = frozenset({"killzones"})
 
 
+def _is_hhmm(value: Any) -> bool:
+    text = str(value or "").strip()
+    if len(text) < 4 or ":" not in text:
+        return False
+    left, right = text.split(":", 1)
+    return left.isdigit() and right.isdigit()
+
+
+def sanitize_killzones(raw: Any) -> list[list[str]] | None:
+    """Accept only [[HH:MM, HH:MM], ...]. Reject names like 'London'."""
+    if not isinstance(raw, list) or not raw:
+        return None
+    cleaned: list[list[str]] = []
+    for item in raw:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            return None
+        start, end = str(item[0]).strip(), str(item[1]).strip()
+        if not (_is_hhmm(start) and _is_hhmm(end)):
+            return None
+        cleaned.append([start, end])
+    return cleaned or None
+
+
 def filter_proposal(raw: dict[str, Any] | None) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, val in (raw or {}).items():
@@ -80,7 +103,9 @@ def filter_proposal(raw: dict[str, Any] | None) -> dict[str, Any]:
         elif key == "session" and isinstance(val, dict):
             session: dict[str, Any] = {}
             if "killzones" in val:
-                session["killzones"] = val["killzones"]
+                kz = sanitize_killzones(val["killzones"])
+                if kz is not None:
+                    session["killzones"] = kz
             if session:
                 out["session"] = session
     return out

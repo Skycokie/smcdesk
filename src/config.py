@@ -128,6 +128,25 @@ class AppConfig(BaseModel):
         return v
 
 
+def _repair_session_killzones(raw: dict[str, Any]) -> bool:
+    """Fix Omega-style killzones like ['London','New York'] → default HH:MM pairs."""
+    from src.learning.proposal_filter import sanitize_killzones
+
+    session = raw.get("session")
+    if not isinstance(session, dict):
+        return False
+    kz = session.get("killzones")
+    cleaned = sanitize_killzones(kz)
+    if cleaned is not None:
+        if cleaned != kz:
+            session["killzones"] = cleaned
+            return True
+        return False
+    # Invalid → restore Pepperstone-friendly defaults (repo config shape)
+    session["killzones"] = [["09:00", "12:00"], ["14:30", "17:00"]]
+    return True
+
+
 def load_config(path: str | Path | None = None) -> AppConfig:
     """Load Pepperstone config (default config.pepperstone.yaml)."""
     if path is None:
@@ -139,4 +158,24 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     if path.exists():
         with path.open(encoding="utf-8") as f:
             raw = yaml.safe_load(f) or {}
+    if isinstance(raw, dict) and _repair_session_killzones(raw):
+        try:
+            # Persist repair so volume overlay stops crashing every request
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists() or "runtime" in str(path).replace("\\", "/"):
+                bak = path.with_suffix(path.suffix + ".bak")
+                if path.exists():
+                    bak.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+                path.write_text(
+                    yaml.safe_dump(raw, sort_keys=False, default_flow_style=False),
+                    encoding="utf-8",
+                )
+                try:
+                    from src.runtime_config import mirror_config_write
+
+                    mirror_config_write(path)
+                except Exception:
+                    pass
+        except OSError:
+            pass
     return AppConfig.model_validate(raw)
