@@ -132,6 +132,64 @@ def test_filter_clamps_omega_percent_mistakes():
     assert patch["exits"]["take_profit_pct"] == 0.01
 
 
+def test_apply_noop_when_clamped_matches_current(tmp_path: Path, monkeypatch):
+    import src.learning.apply_safe as safe
+
+    cfg = tmp_path / "cfg.yaml"
+    cfg.write_text(
+        "mode: paper\nscoring:\n  threshold: 8\nrisk:\n  notional_pct: 0.02\n"
+        "exits:\n  take_profit_pct: 0.0025\n",
+        encoding="utf-8",
+    )
+    cool = tmp_path / "cool.json"
+    log = tmp_path / "learning.jsonl"
+    monkeypatch.setattr(safe, "COOLDOWN_PATH", cool)
+    monkeypatch.setattr(safe, "LEARNING_LOG", log)
+
+    before = cfg.read_text(encoding="utf-8")
+    # Omega percent-as-integer 2 → clamp 0.02, already current → noop
+    result = apply_patch_safe(
+        {"risk": {"notional_pct": 2}, "exits": {"take_profit_pct": 0.0025}},
+        config_path=cfg,
+        skip_cooldown=False,
+        source="omega_proposal",
+    )
+    assert result["applied"] is False
+    assert result["reason"] == "noop"
+    assert result["restart_required"] is False
+    assert cfg.read_text(encoding="utf-8") == before
+    assert not cool.exists()
+    lines = [json.loads(x) for x in log.read_text(encoding="utf-8").strip().splitlines()]
+    assert lines[-1]["reason"] == "noop"
+    assert lines[-1]["applied"] is False
+
+
+def test_apply_threshold_plus_one(tmp_path: Path, monkeypatch):
+    import src.learning.apply_safe as safe
+
+    cfg = tmp_path / "cfg.yaml"
+    cfg.write_text(
+        "mode: paper\nscoring:\n  threshold: 8\nrisk:\n  notional_pct: 0.02\n"
+        "exits:\n  take_profit_pct: 0.0025\n",
+        encoding="utf-8",
+    )
+    cool = tmp_path / "cool.json"
+    log = tmp_path / "learning.jsonl"
+    monkeypatch.setattr(safe, "COOLDOWN_PATH", cool)
+    monkeypatch.setattr(safe, "LEARNING_LOG", log)
+
+    result = apply_patch_safe(
+        {"scoring": {"threshold": 9}},
+        config_path=cfg,
+        skip_cooldown=True,
+    )
+    assert result["applied"] is True
+    reloaded = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    assert reloaded["scoring"]["threshold"] == 9
+    assert result["before"]["scoring"]["threshold"] == 8
+    assert result["after"]["scoring"]["threshold"] == 9
+
+
 def test_load_config_repairs_blown_knobs(tmp_path: Path):
     cfg = tmp_path / "config.pepperstone.yaml"
     cfg.write_text(

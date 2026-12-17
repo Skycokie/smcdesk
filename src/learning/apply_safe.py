@@ -99,6 +99,37 @@ def load_config_raw(config_path: Path) -> dict[str, Any]:
         return yaml.safe_load(f) or {}
 
 
+def _values_equal(a: Any, b: Any) -> bool:
+    """Equality for knob compare: floats within 1e-9, nested dicts/lists recursive."""
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(float(a) - float(b)) <= 1e-9
+    if isinstance(a, dict) and isinstance(b, dict):
+        if set(a) != set(b):
+            return False
+        return all(_values_equal(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            return False
+        return all(_values_equal(x, y) for x, y in zip(a, b))
+    return a == b
+
+
+def patch_is_noop(raw: dict[str, Any], filtered: dict[str, Any]) -> bool:
+    """True when every filtered leaf already matches the current config."""
+    for key, val in filtered.items():
+        if isinstance(val, dict):
+            base = raw.get(key)
+            if not isinstance(base, dict):
+                return False
+            for sub_k, sub_v in val.items():
+                if sub_k not in base or not _values_equal(base[sub_k], sub_v):
+                    return False
+        else:
+            if key not in raw or not _values_equal(raw[key], val):
+                return False
+    return True
+
+
 def apply_patch_safe(
     patch: dict[str, Any],
     *,
@@ -137,6 +168,32 @@ def apply_patch_safe(
             raise ApplyBlocked("Symbol patch must keep at least 2 CFDs")
         filtered["symbols"] = ok
 
+    before_knobs = {
+        "scoring": {"threshold": (raw.get("scoring") or {}).get("threshold")},
+        "risk": {"notional_pct": (raw.get("risk") or {}).get("notional_pct")},
+        "exits": {"take_profit_pct": (raw.get("exits") or {}).get("take_profit_pct")},
+        "symbols": list(raw.get("symbols") or []),
+        "mode": raw.get("mode"),
+    }
+
+    # Clamped patch that matches current YAML: log and skip write/cooldown/holdout
+    if patch_is_noop(raw, filtered):
+        result = {
+            "ok": True,
+            "dry_run": dry_run,
+            "path": str(config_path),
+            "patch": filtered,
+            "evidence": evidence or {},
+            "source": source,
+            "restart_required": False,
+            "applied": False,
+            "reason": "noop",
+            "before": before_knobs,
+            "after": before_knobs,
+        }
+        append_learning_log(result)
+        return result
+
     rem = 0 if skip_cooldown else cooldown_remaining_seconds(cooldown_min=cooldown_min)
     if rem > 0:
         raise ApplyBlocked(f"Auto-learn cooldown active ({rem}s remaining)")
@@ -156,13 +213,6 @@ def apply_patch_safe(
         append_learning_log({**result, "applied": False})
         return result
 
-    before_knobs = {
-        "scoring": {"threshold": (raw.get("scoring") or {}).get("threshold")},
-        "risk": {"notional_pct": (raw.get("risk") or {}).get("notional_pct")},
-        "exits": {"take_profit_pct": (raw.get("exits") or {}).get("take_profit_pct")},
-        "symbols": list(raw.get("symbols") or []),
-        "mode": raw.get("mode"),
-    }
     bak = config_path.with_suffix(config_path.suffix + ".bak")
     bak.write_text(config_path.read_text(encoding="utf-8"), encoding="utf-8")
     with config_path.open("w", encoding="utf-8") as f:

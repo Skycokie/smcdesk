@@ -2,7 +2,7 @@
  * One Omega coaching cycle → data/omega/proposals/YYYY-MM-DD.md
  * On paper configs, auto-applies the proposal via Python learner gate.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,6 +64,67 @@ function configMode(configPath: string): string {
   const text = fs.readFileSync(abs, "utf8");
   const m = text.match(/^\s*mode\s*:\s*(\w+)/m);
   return (m?.[1] || "paper").toLowerCase();
+}
+
+/** Slice of YAML knobs the playbook may change — kept as fractions for the prompt. */
+function readCurrentKnobs(configPath: string): Record<string, unknown> {
+  const empty: Record<string, unknown> = {
+    scoring: { threshold: 8 },
+    risk: {
+      notional_pct: 0.02,
+      per_trade_pct: 0.0025,
+      daily_halt_pct: 0.02,
+      max_trades_per_day: 6,
+      max_open_positions: 1,
+      max_spread_bps: 12,
+    },
+    exits: { take_profit_pct: 0.0025, mode: "scalp" },
+    session: { killzones: [["09:00", "12:00"], ["14:30", "17:00"]] },
+  };
+  const abs = path.isAbsolute(configPath) ? configPath : path.join(REPO_ROOT, configPath);
+  if (!fs.existsSync(abs)) return empty;
+  const py = `
+import json, yaml, sys
+raw = yaml.safe_load(open(sys.argv[1], encoding="utf-8")) or {}
+scoring = raw.get("scoring") or {}
+risk = raw.get("risk") or {}
+exits = raw.get("exits") or {}
+session = raw.get("session") or {}
+out = {
+  "scoring": {
+    "threshold": scoring.get("threshold", 8),
+    "weights": scoring.get("weights") or {},
+  },
+  "risk": {
+    "notional_pct": risk.get("notional_pct", 0.02),
+    "per_trade_pct": risk.get("per_trade_pct", 0.0025),
+    "daily_halt_pct": risk.get("daily_halt_pct", 0.02),
+    "max_trades_per_day": risk.get("max_trades_per_day", 6),
+    "max_open_positions": risk.get("max_open_positions", 1),
+    "max_spread_bps": risk.get("max_spread_bps", 12),
+  },
+  "exits": {
+    "take_profit_pct": exits.get("take_profit_pct", 0.0025),
+    "mode": exits.get("mode", "scalp"),
+  },
+  "session": {"killzones": session.get("killzones") or []},
+}
+print(json.dumps(out))
+`;
+  try {
+    const child = spawnSync(pythonBin(), ["-c", py, abs], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      windowsHide: true,
+      env: process.env,
+    });
+    if (child.status === 0 && child.stdout?.trim()) {
+      return JSON.parse(child.stdout.trim()) as Record<string, unknown>;
+    }
+  } catch {
+    /* fall through to defaults */
+  }
+  return empty;
 }
 
 async function autoApplyProposal(yamlPath: string, configPath: string): Promise<void> {
@@ -128,6 +189,7 @@ export async function runCoachOnce(opts?: {
     summary = { error: String(err) };
   }
 
+  const currentKnobs = readCurrentKnobs(configPath);
   const app = buildCoachApp(model);
   const crew = buildCoachCrew(app);
   const kick = await crew.kickoff({
@@ -135,6 +197,7 @@ export async function runCoachOnce(opts?: {
     journalPath,
     configPath,
     venue,
+    currentKnobs: JSON.stringify(currentKnobs),
   });
 
   const body = stringifyResult(kick);
