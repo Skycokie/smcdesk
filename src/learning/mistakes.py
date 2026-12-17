@@ -35,13 +35,15 @@ def mine_mistakes(
     current: dict[str, Any] | None = None,
     symbols: list[str] | None = None,
     assets_path: str | None = None,
+    drop_weak_symbols: bool = True,
 ) -> dict[str, Any]:
     """
     Build evidence + relative/absolute patch from journal mistakes.
 
     `current` should include scoring.threshold, risk.notional_pct, exits.take_profit_pct
     so absolute values can be written for apply.
-    Optional `symbols` + `assets_path`: drop weak CFDs (keep ≥2 registry names).
+    Optional `symbols` + `assets_path`: drop weak CFDs (keep ≥2 registry names)
+    when `drop_weak_symbols` is True. Training periods can keep the full universe.
     """
     current = current or {}
     thr = int((current.get("scoring") or {}).get("threshold") or 8)
@@ -110,10 +112,10 @@ def mine_mistakes(
             new_thr = min(12, thr + 1)
             reasons.append(f"weak_symbols → threshold {thr}->{new_thr}")
 
-    # Drop weak CFDs from universe (keep ≥2 registry names)
+    # Drop weak CFDs from universe (keep ≥2 registry names) — optional for full-universe training
     dropped_symbols: list[str] = []
     kept_symbols: list[str] | None = None
-    if weak_symbols and current_symbols:
+    if weak_symbols and current_symbols and drop_weak_symbols:
         weak_set = {str(s).upper() for s in weak_symbols}
         candidate = [s for s in current_symbols if s not in weak_set]
         try:
@@ -133,6 +135,10 @@ def mine_mistakes(
             reasons.append(
                 f"weak_symbols={weak_symbols} but keep universe (≥2 CFD floor)"
             )
+    elif weak_symbols and not drop_weak_symbols:
+        reasons.append(
+            f"weak_symbols={weak_symbols} kept (drop_weak_symbols=off, full-universe training)"
+        )
 
     # Many exits, avg pnl negative, sample ≥5 → cut take_profit
     if avg_pnl is not None and avg_pnl < 0 and len(pnls) >= 5:

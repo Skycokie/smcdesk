@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -83,11 +84,19 @@ def main(argv: list[str] | None = None) -> int:
     journal = ROOT / cfg.journal.path
     rows = _recent_rows(journal, args.hours)
     knobs = _current_knobs(cfg_path)
+    # Default off so Demo trains on the full CFD list; set LEARN_DROP_WEAK_SYMBOLS=1 to prune.
+    drop_weak = os.environ.get("LEARN_DROP_WEAK_SYMBOLS", "0").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
     mined = mine_mistakes(
         rows,
         current=knobs,
         symbols=list(cfg.symbols),
         assets_path=cfg.assets_path or knobs.get("assets_path"),
+        drop_weak_symbols=drop_weak,
     )
     print(json.dumps({"ok": True, "journal": str(journal), "hours": args.hours, **mined}, default=str, indent=2))
 

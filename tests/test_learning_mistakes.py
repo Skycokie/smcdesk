@@ -78,10 +78,32 @@ def test_mine_drops_weak_symbols_keeps_floor():
         current=current,
         symbols=["EURUSD", "GBPUSD", "XAUUSD", "US500"],
         assets_path="config/assets.pepperstone.yaml",
+        drop_weak_symbols=True,
     )
     assert "XAUUSD" in out["evidence"]["weak_symbols"]
     assert out["patch"]["symbols"] == ["EURUSD", "GBPUSD", "US500"]
     assert "XAUUSD" in out["evidence"]["dropped_symbols"]
+
+
+def test_mine_keeps_weak_symbols_when_drop_disabled():
+    rows = []
+    for i in range(3):
+        rows.append({"event": "order", "symbol": "XAUUSD", "side": "sell", "qty": 0.01, "ts": f"t{i}"})
+        rows.append(_exit("XAUUSD", "distal_break", -0.01, i))
+    out = mine_mistakes(
+        rows,
+        current={
+            "scoring": {"threshold": 8},
+            "risk": {"notional_pct": 0.02},
+            "exits": {"take_profit_pct": 0.0025},
+        },
+        symbols=["EURUSD", "GBPUSD", "XAUUSD", "US500", "NAS100", "USOIL"],
+        assets_path="config/assets.pepperstone.yaml",
+        drop_weak_symbols=False,
+    )
+    assert "XAUUSD" in out["evidence"]["weak_symbols"]
+    assert "symbols" not in out["patch"]
+    assert any("drop_weak_symbols=off" in r for r in out["evidence"]["reasons"])
 
 
 def test_mine_keeps_universe_when_drop_would_leave_under_two():

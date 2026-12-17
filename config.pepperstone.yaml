@@ -8,6 +8,7 @@ symbols:
 - XAUUSD
 - US500
 - NAS100
+- USOIL
 timeframes:
   bias: 15Min
   setup: 5Min

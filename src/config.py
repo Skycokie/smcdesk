@@ -95,7 +95,7 @@ class JournalConfig(BaseModel):
 
 
 ALLOWED_VENUES = frozenset({"pepperstone"})
-DEFAULT_CFD_SYMBOLS = ["EURUSD", "GBPUSD", "XAUUSD", "US500", "NAS100"]
+DEFAULT_CFD_SYMBOLS = ["EURUSD", "GBPUSD", "XAUUSD", "US500", "NAS100", "USOIL"]
 
 
 class AppConfig(BaseModel):
