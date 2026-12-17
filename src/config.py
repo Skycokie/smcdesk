@@ -147,6 +147,55 @@ def _repair_session_killzones(raw: dict[str, Any]) -> bool:
     return True
 
 
+def _repair_unsafe_knobs(raw: dict[str, Any]) -> bool:
+    """Clamp Omega-blown knobs (notional 2.0, TP 1.5) back to scalp range."""
+    from src.learning.proposal_filter import clamp_exits, clamp_int, clamp_risk
+
+    changed = False
+    scoring = raw.get("scoring")
+    if isinstance(scoring, dict) and "threshold" in scoring:
+        new_thr = clamp_int(scoring["threshold"], lo=6, hi=12, default=8)
+        if new_thr != scoring.get("threshold"):
+            scoring["threshold"] = new_thr
+            changed = True
+    risk = raw.get("risk")
+    if isinstance(risk, dict):
+        clamped = clamp_risk(risk)
+        for key, val in clamped.items():
+            if risk.get(key) != val:
+                risk[key] = val
+                changed = True
+    exits = raw.get("exits")
+    if isinstance(exits, dict):
+        clamped_ex = clamp_exits({k: exits[k] for k in ("take_profit_pct", "mode") if k in exits})
+        for key, val in clamped_ex.items():
+            if exits.get(key) != val:
+                exits[key] = val
+                changed = True
+    return changed
+
+
+def _persist_repaired_config(path: Path, raw: dict[str, Any]) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() or "runtime" in str(path).replace("\\", "/"):
+            bak = path.with_suffix(path.suffix + ".bak")
+            if path.exists():
+                bak.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+            path.write_text(
+                yaml.safe_dump(raw, sort_keys=False, default_flow_style=False),
+                encoding="utf-8",
+            )
+            try:
+                from src.runtime_config import mirror_config_write
+
+                mirror_config_write(path)
+            except Exception:
+                pass
+    except OSError:
+        pass
+
+
 def load_config(path: str | Path | None = None) -> AppConfig:
     """Load Pepperstone config (default config.pepperstone.yaml)."""
     if path is None:
@@ -158,24 +207,9 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     if path.exists():
         with path.open(encoding="utf-8") as f:
             raw = yaml.safe_load(f) or {}
-    if isinstance(raw, dict) and _repair_session_killzones(raw):
-        try:
-            # Persist repair so volume overlay stops crashing every request
-            path.parent.mkdir(parents=True, exist_ok=True)
-            if path.exists() or "runtime" in str(path).replace("\\", "/"):
-                bak = path.with_suffix(path.suffix + ".bak")
-                if path.exists():
-                    bak.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
-                path.write_text(
-                    yaml.safe_dump(raw, sort_keys=False, default_flow_style=False),
-                    encoding="utf-8",
-                )
-                try:
-                    from src.runtime_config import mirror_config_write
-
-                    mirror_config_write(path)
-                except Exception:
-                    pass
-        except OSError:
-            pass
+    if isinstance(raw, dict):
+        repaired_kz = _repair_session_killzones(raw)
+        repaired_knobs = _repair_unsafe_knobs(raw)
+        if repaired_kz or repaired_knobs:
+            _persist_repaired_config(path, raw)
     return AppConfig.model_validate(raw)

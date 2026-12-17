@@ -113,6 +113,38 @@ def test_sanitize_killzones_rejects_names():
     assert patch == {}
 
 
+def test_filter_clamps_omega_percent_mistakes():
+    patch = filter_proposal(
+        {
+            "scoring": {"threshold": 99},
+            "risk": {
+                "notional_pct": 2,
+                "max_open_positions": 5,
+                "max_spread_bps": 80,
+            },
+            "exits": {"take_profit_pct": 1.5, "mode": "scalp"},
+        }
+    )
+    assert patch["scoring"]["threshold"] == 12
+    assert patch["risk"]["notional_pct"] == 0.02
+    assert patch["risk"]["max_open_positions"] == 2
+    assert patch["risk"]["max_spread_bps"] == 30.0
+    assert patch["exits"]["take_profit_pct"] == 0.01
+
+
+def test_load_config_repairs_blown_knobs(tmp_path: Path):
+    cfg = tmp_path / "config.pepperstone.yaml"
+    cfg.write_text(
+        "mode: paper\nvenue: pepperstone\nrisk:\n  notional_pct: 2\n"
+        "  max_open_positions: 5\nexits:\n  take_profit_pct: 1.5\n",
+        encoding="utf-8",
+    )
+    loaded = load_config(cfg)
+    assert loaded.risk.notional_pct == 0.02
+    assert loaded.risk.max_open_positions == 2
+    assert loaded.exits.take_profit_pct == 0.01
+
+
 def test_load_config_repairs_bad_killzones(tmp_path: Path):
     cfg = tmp_path / "config.pepperstone.yaml"
     cfg.write_text(

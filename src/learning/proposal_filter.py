@@ -33,6 +33,82 @@ ALLOWED_RISK = frozenset(
 ALLOWED_EXITS = frozenset({"take_profit_pct", "mode"})
 ALLOWED_SESSION = frozenset({"killzones"})
 
+# Scalp-safe bounds. Values >1 for *_pct look like "2%" written as 2.
+KNOB_DEFAULTS = {
+    "threshold": 8,
+    "notional_pct": 0.02,
+    "per_trade_pct": 0.0025,
+    "daily_halt_pct": 0.02,
+    "max_trades_per_day": 6,
+    "max_open_positions": 1,
+    "max_spread_bps": 12.0,
+    "take_profit_pct": 0.0025,
+}
+
+
+def _as_number(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def clamp_pct(value: Any, *, lo: float, hi: float, default: float) -> float:
+    """Fraction 0–1. If Omega writes 2 or 1.5, treat as percent /100 then clamp."""
+    num = _as_number(value)
+    if num is None or num < 0:
+        return default
+    if num > 1.0:
+        num = num / 100.0
+    return round(max(lo, min(hi, num)), 6)
+
+
+def clamp_int(value: Any, *, lo: int, hi: int, default: int) -> int:
+    num = _as_number(value)
+    if num is None:
+        return default
+    return max(lo, min(hi, int(round(num))))
+
+
+def clamp_risk(risk: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if "notional_pct" in risk:
+        out["notional_pct"] = clamp_pct(
+            risk["notional_pct"], lo=0.005, hi=0.05, default=KNOB_DEFAULTS["notional_pct"]
+        )
+    if "per_trade_pct" in risk:
+        out["per_trade_pct"] = clamp_pct(
+            risk["per_trade_pct"], lo=0.0005, hi=0.01, default=KNOB_DEFAULTS["per_trade_pct"]
+        )
+    if "daily_halt_pct" in risk:
+        out["daily_halt_pct"] = clamp_pct(
+            risk["daily_halt_pct"], lo=0.005, hi=0.05, default=KNOB_DEFAULTS["daily_halt_pct"]
+        )
+    if "max_trades_per_day" in risk:
+        out["max_trades_per_day"] = clamp_int(
+            risk["max_trades_per_day"], lo=1, hi=12, default=KNOB_DEFAULTS["max_trades_per_day"]
+        )
+    if "max_open_positions" in risk:
+        out["max_open_positions"] = clamp_int(
+            risk["max_open_positions"], lo=1, hi=2, default=KNOB_DEFAULTS["max_open_positions"]
+        )
+    if "max_spread_bps" in risk:
+        out["max_spread_bps"] = float(
+            clamp_int(risk["max_spread_bps"], lo=1, hi=30, default=int(KNOB_DEFAULTS["max_spread_bps"]))
+        )
+    return out
+
+
+def clamp_exits(exits: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if "take_profit_pct" in exits:
+        out["take_profit_pct"] = clamp_pct(
+            exits["take_profit_pct"], lo=0.0005, hi=0.01, default=KNOB_DEFAULTS["take_profit_pct"]
+        )
+    if "mode" in exits and exits["mode"] in ("scalp", "bracket"):
+        out["mode"] = exits["mode"]
+    return out
+
 
 def _is_hhmm(value: Any) -> bool:
     text = str(value or "").strip()
@@ -77,10 +153,12 @@ def filter_proposal(raw: dict[str, Any] | None) -> dict[str, Any]:
         if key == "scoring" and isinstance(val, dict):
             scoring: dict[str, Any] = {}
             if "threshold" in val and "threshold" in ALLOWED_SCORING:
-                scoring["threshold"] = int(val["threshold"])
+                scoring["threshold"] = clamp_int(
+                    val["threshold"], lo=6, hi=12, default=KNOB_DEFAULTS["threshold"]
+                )
             if "weights" in val and isinstance(val["weights"], dict):
                 weights = {
-                    k: int(v)
+                    k: clamp_int(v, lo=0, hi=5, default=0)
                     for k, v in val["weights"].items()
                     if k in ALLOWED_WEIGHTS
                 }
@@ -89,15 +167,11 @@ def filter_proposal(raw: dict[str, Any] | None) -> dict[str, Any]:
             if scoring:
                 out["scoring"] = scoring
         elif key == "risk" and isinstance(val, dict):
-            risk = {k: val[k] for k in ALLOWED_RISK if k in val}
+            risk = clamp_risk({k: val[k] for k in ALLOWED_RISK if k in val})
             if risk:
                 out["risk"] = risk
         elif key == "exits" and isinstance(val, dict):
-            exits: dict[str, Any] = {}
-            if "take_profit_pct" in val:
-                exits["take_profit_pct"] = float(val["take_profit_pct"])
-            if "mode" in val and val["mode"] in ("scalp", "bracket"):
-                exits["mode"] = val["mode"]
+            exits = clamp_exits(val)
             if exits:
                 out["exits"] = exits
         elif key == "session" and isinstance(val, dict):
