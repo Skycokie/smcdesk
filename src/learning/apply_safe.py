@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -11,15 +10,7 @@ from typing import Any
 import yaml
 
 from src.learning.proposal_filter import deep_merge, filter_proposal
-
-
-def _drop_weak_symbols_enabled() -> bool:
-    return os.environ.get("LEARN_DROP_WEAK_SYMBOLS", "0").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    )
+from src.learning.training_phase import drop_weak_symbols_enabled
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_COOLDOWN_MIN = 60
@@ -177,8 +168,8 @@ def apply_patch_safe(
         if len(ok) < 2:
             raise ApplyBlocked("Symbol patch must keep at least 2 CFDs")
         current_syms = {str(s).upper() for s in (raw.get("symbols") or [])}
-        # Full-universe training: never shrink the list via learn/Omega
-        if not _drop_weak_symbols_enabled() and current_syms and set(ok) < current_syms:
+        # Explore phase: never shrink the list via learn/Omega
+        if not drop_weak_symbols_enabled() and current_syms and set(ok) < current_syms:
             filtered.pop("symbols", None)
             if not filtered:
                 raise ApplyBlocked("Symbol shrink blocked during full-universe training")

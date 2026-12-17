@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -18,6 +17,7 @@ if str(ROOT) not in sys.path:
 from src.config import load_config
 from src.learning.apply_safe import ApplyBlocked, apply_patch_safe, apply_proposal_file
 from src.learning.mistakes import mine_mistakes
+from src.learning.training_phase import drop_weak_symbols_enabled
 from src.omega_tools import _parse_ts, _read_journal
 
 
@@ -84,19 +84,13 @@ def main(argv: list[str] | None = None) -> int:
     journal = ROOT / cfg.journal.path
     rows = _recent_rows(journal, args.hours)
     knobs = _current_knobs(cfg_path)
-    # Default off so Demo trains on the full CFD list; set LEARN_DROP_WEAK_SYMBOLS=1 to prune.
-    drop_weak = os.environ.get("LEARN_DROP_WEAK_SYMBOLS", "0").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    )
+    # Explore (full universe) until Demo ok_demo promotes to prune — see training_phase.
     mined = mine_mistakes(
         rows,
         current=knobs,
         symbols=list(cfg.symbols),
         assets_path=cfg.assets_path or knobs.get("assets_path"),
-        drop_weak_symbols=drop_weak,
+        drop_weak_symbols=drop_weak_symbols_enabled(),
     )
     print(json.dumps({"ok": True, "journal": str(journal), "hours": args.hours, **mined}, default=str, indent=2))
 

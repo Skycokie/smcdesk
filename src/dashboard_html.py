@@ -296,6 +296,7 @@ HTML = r"""<!DOCTYPE html>
     </aside>
     <div class="main">
       <div class="banner" id="restartBanner">Strategy updated. Restarting runner… Live also needs <span class="mono">ALLOW_LIVE=1</span> in Railway env.</div>
+      <div class="banner" id="trainBanner" style="display:none"></div>
       <div class="err" id="error"></div>
 
       <section class="view active" id="view-overview">
@@ -751,6 +752,24 @@ HTML = r"""<!DOCTYPE html>
       if (v.code === "ok_demo") el.classList.add("ok");
       else if (v.code === "already_live") el.classList.add("live");
       else el.classList.add("weak");
+      const src = state || {};
+      const tr = (src.autopilot && src.autopilot.training) || src.training || {};
+      const tb = $("trainBanner");
+      if (tb) {
+        if (tr.announcement) {
+          tb.style.display = "block";
+          tb.textContent = tr.announcement;
+        } else if (tr.phase === "explore") {
+          tb.style.display = "block";
+          tb.textContent = "Training: scanning full CFD universe. Will announce when Demo is ok_demo, then drop unprofitable symbols.";
+        } else if (tr.phase === "prune") {
+          tb.style.display = "block";
+          tb.textContent = "Prune phase: dropping weak CFDs from the universe.";
+        } else {
+          tb.style.display = "none";
+          tb.textContent = "";
+        }
+      }
     }
 
     function openConfirm(patch, title, text) {
@@ -968,7 +987,10 @@ HTML = r"""<!DOCTYPE html>
                 : "last: " + (ap.last_cycle.decision.reason || ap.reason || "idle")))
             : (ap.reason || "waiting for first cycle");
           const hold = ap.holdout_remaining ? ` · holdout ${ap.holdout_remaining}` : "";
-          $("autopilotStatus").textContent = `On · next ${next} · learn every ${ap.learn_every_min || 360}m · Omega every ${ap.omega_every_min || 360}m · ${last}${hold}`;
+          const tr = ap.training || {};
+          const phase = tr.phase ? ` · phase ${tr.phase}` : "";
+          const drop = tr.drop_weak_symbols ? " · drop weak ON" : " · drop weak OFF";
+          $("autopilotStatus").textContent = `On · next ${next} · learn every ${ap.learn_every_min || 360}m · Omega every ${ap.omega_every_min || 360}m · ${last}${hold}${phase}${drop}`;
         }
       }
       if ($("jobStatus")) {

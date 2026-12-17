@@ -78,6 +78,8 @@ def _persist() -> None:
 
 
 def get_status() -> dict[str, Any]:
+    from src.learning.training_phase import get_status as training_status
+
     with _lock:
         out = dict(_state)
     out["enabled"] = enabled() and out.get("enabled", True)
@@ -85,6 +87,7 @@ def get_status() -> dict[str, Any]:
     out["omega_every_min"] = omega_every_min()
     out["openai_key_set"] = bool(os.environ.get("OPENAI_API_KEY"))
     out["holdout_cycles"] = HOLDOUT_CYCLES
+    out["training"] = training_status()
     return out
 
 
@@ -166,6 +169,24 @@ def _maybe_restart(applied: bool) -> bool:
     return True
 
 
+def _training_tick() -> dict[str, Any]:
+    """Promote explore → prune when Demo verdict is ok_demo; surface announcement."""
+    from src.config import load_config
+    from src.learning.training_phase import evaluate_and_maybe_promote
+    from src.omega_tools import _read_journal
+    from src.runtime_config import resolve_config_path
+
+    cfg_path = resolve_config_path(os.environ.get("SMC_CONFIG") or "config.pepperstone.yaml")
+    cfg = load_config(cfg_path)
+    journal = ROOT / cfg.journal.path
+    rows = _read_journal(journal) if journal.exists() else []
+    return evaluate_and_maybe_promote(
+        journal_rows=rows,
+        mode=cfg.mode or "paper",
+        tz=cfg.session.timezone or "Europe/Bucharest",
+    )
+
+
 def run_cycle(*, now: datetime | None = None) -> dict[str, Any]:
     from src import jobs as jobs_mod
     from src.learning.apply_safe import cooldown_remaining_seconds
@@ -177,6 +198,7 @@ def run_cycle(*, now: datetime | None = None) -> dict[str, Any]:
         last_omega = _parse_iso(_state.get("last_omega_at"))
         holdout_remaining = int(_state.get("holdout_remaining") or 0)
 
+    training = _training_tick()
     jobs = jobs_mod.get_status()
     decision = decide_tick(
         enabled_flag=enabled(),
@@ -199,12 +221,14 @@ def run_cycle(*, now: datetime | None = None) -> dict[str, Any]:
         "omega": None,
         "restarted": False,
         "holdout_remaining": holdout_remaining,
+        "training": training,
     }
     actions = list(decision.get("actions") or [])
     apply = bool(decision.get("apply", True))
     if not actions:
         with _lock:
             _state["reason"] = str(decision.get("reason") or "idle")
+            _state["training"] = training
             _state["last_cycle"] = cycle
             _state["next_at"] = (
                 now + timedelta(minutes=min(learn_every_min(), omega_every_min()))
@@ -267,6 +291,7 @@ def run_cycle(*, now: datetime | None = None) -> dict[str, Any]:
 
     with _lock:
         _state["reason"] = "ran"
+        _state["training"] = training
         _state["last_cycle"] = cycle
         _state["holdout_remaining"] = holdout_remaining
         _state["next_at"] = (now + timedelta(minutes=learn_every_min())).isoformat()

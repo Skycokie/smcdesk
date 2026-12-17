@@ -541,6 +541,7 @@ def build_payload(limit: int = 250) -> dict:
     setups = [r for r in rows if r.get("event") == "setup"]
     exits_cfg = getattr(cfg, "exits", None)
     from src.pnl import build_pnl_snapshot
+    from src.learning.training_phase import get_status as training_status
 
     pnl = build_pnl_snapshot(
         rows,
@@ -572,6 +573,7 @@ def build_payload(limit: int = 250) -> dict:
         "broker": _broker_status(cfg),
         "summary": _summarize(rows),
         "pnl": pnl,
+        "training": training_status(),
         "setups": _format_setups(setups, limit),
         "activity": _activity(rows, limit=50),
         "recent_trades": _recent_trades(rows, limit=5),
