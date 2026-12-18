@@ -409,22 +409,100 @@ def _broker_status(cfg) -> dict:
             return dict(offline)
 
 
-def _omega_proposals(limit: int = 8) -> list[dict]:
+def _knob_delta(before: Any, after: Any, prefix: str = "") -> list[dict[str, Any]]:
+    """Flat list of changed leaves: {key, before, after}."""
+    out: list[dict[str, Any]] = []
+    if isinstance(before, dict) or isinstance(after, dict):
+        b = before if isinstance(before, dict) else {}
+        a = after if isinstance(after, dict) else {}
+        keys = sorted(set(b) | set(a))
+        for k in keys:
+            path = f"{prefix}.{k}" if prefix else str(k)
+            out.extend(_knob_delta(b.get(k), a.get(k), path))
+        return out
+    if before == after:
+        return out
+    if isinstance(before, (int, float)) and isinstance(after, (int, float)):
+        if abs(float(before) - float(after)) <= 1e-12:
+            return out
+    out.append({"key": prefix or "value", "before": before, "after": after})
+    return out
+
+
+def _event_apply_status(event: dict[str, Any]) -> str:
+    if event.get("applied"):
+        return "applied"
+    reason = str(event.get("reason") or "").lower()
+    if reason == "noop" or event.get("dry_run"):
+        return "noop" if reason == "noop" else "dry"
+    if event.get("ok") is False or event.get("error"):
+        return "blocked"
+    return "skipped"
+
+
+def _last_delta_from_events(events: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for ev in events:
+        if not ev.get("applied"):
+            continue
+        delta = _knob_delta(ev.get("before") or {}, ev.get("after") or {})
+        if not delta and isinstance(ev.get("patch"), dict):
+            # Fall back to patch keys when before/after missing
+            delta = [{"key": k, "before": None, "after": v} for k, v in ev["patch"].items()]
+        if not delta:
+            continue
+        return {
+            "ts": ev.get("ts"),
+            "source": ev.get("source") or "learn",
+            "changes": delta[:12],
+        }
+    return None
+
+
+def _proposal_apply_status(
+    yaml_name: str | None,
+    mtime_iso: str,
+    events: list[dict[str, Any]],
+) -> str:
+    """Match learning log rows that applied this proposal file."""
+    if not yaml_name:
+        return "no_yaml"
+    stem = Path(yaml_name).name
+    for ev in events:
+        evid = ev.get("evidence") if isinstance(ev.get("evidence"), dict) else {}
+        prop = str(evid.get("proposal") or "")
+        if stem in prop or (prop.endswith(stem)):
+            return _event_apply_status(ev)
+        if ev.get("source") == "omega_proposal" and ev.get("applied"):
+            # Same-minute stamp heuristic when evidence path missing
+            ts = str(ev.get("ts") or "")
+            if mtime_iso and ts[:16] and mtime_iso[:16] == ts[:16]:
+                return _event_apply_status(ev)
+    return "pending"
+
+
+def _omega_proposals(limit: int = 8, events: list[dict] | None = None) -> list[dict]:
     folder = ROOT / "data" / "omega" / "proposals"
     if not folder.exists():
         return []
+    events = events if events is not None else []
     files = sorted(folder.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
     out: list[dict] = []
     for p in files[:limit]:
         yaml_sib = p.parent / f"{p.stem}.proposal.yaml"
-        text = p.read_text(encoding="utf-8", errors="replace")
+        yaml_preview = ""
+        has_yaml = yaml_sib.exists()
+        if has_yaml:
+            yaml_preview = yaml_sib.read_text(encoding="utf-8", errors="replace")[:800]
+        mtime = datetime.fromtimestamp(p.stat().st_mtime, tz=timezone.utc).isoformat()
+        yaml_name = yaml_sib.name if has_yaml else None
         out.append(
             {
                 "name": p.name,
-                "mtime": datetime.fromtimestamp(p.stat().st_mtime, tz=timezone.utc).isoformat(),
-                "preview": text[:1200],
-                "has_yaml": yaml_sib.exists(),
-                "yaml_name": yaml_sib.name if yaml_sib.exists() else None,
+                "mtime": mtime,
+                "yaml_preview": yaml_preview,
+                "has_yaml": has_yaml,
+                "yaml_name": yaml_name,
+                "apply_status": _proposal_apply_status(yaml_name, mtime, events),
             }
         )
     return out
@@ -435,13 +513,39 @@ def _learning_status() -> dict:
         from src.learning.apply_safe import cooldown_remaining_seconds, read_learning_log
 
         rem = cooldown_remaining_seconds()
+        events = read_learning_log(limit=20)
+        # Compact feed rows for the coach journal
+        feed: list[dict[str, Any]] = []
+        for ev in events:
+            status = _event_apply_status(ev)
+            changes = _knob_delta(ev.get("before") or {}, ev.get("after") or {})
+            if not changes and isinstance(ev.get("patch"), dict) and status != "noop":
+                changes = [{"key": k, "before": None, "after": v} for k, v in ev["patch"].items()]
+            feed.append(
+                {
+                    "ts": ev.get("ts"),
+                    "source": ev.get("source") or "learn",
+                    "status": status,
+                    "reason": ev.get("reason"),
+                    "changes": changes[:8],
+                }
+            )
         return {
-            "events": read_learning_log(limit=20),
+            "events": events,
+            "feed": feed,
+            "last_delta": _last_delta_from_events(events),
             "cooldown_remaining_sec": rem,
             "cooldown_active": rem > 0,
         }
     except Exception as exc:
-        return {"events": [], "cooldown_remaining_sec": 0, "cooldown_active": False, "error": str(exc)}
+        return {
+            "events": [],
+            "feed": [],
+            "last_delta": None,
+            "cooldown_remaining_sec": 0,
+            "cooldown_active": False,
+            "error": str(exc),
+        }
 
 
 def _strategy_knobs(cfg: AppConfig) -> dict[str, Any]:
@@ -548,6 +652,7 @@ def build_payload(limit: int = 250) -> dict:
         tz=cfg.session.timezone,
         mode=cfg.mode,
     )
+    learning = _learning_status()
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "restart_required": RESTART_REQUIRED,
@@ -577,7 +682,10 @@ def build_payload(limit: int = 250) -> dict:
         "setups": _format_setups(setups, limit),
         "activity": _activity(rows, limit=50),
         "recent_trades": _recent_trades(rows, limit=5),
-        "omega": {"proposals": _omega_proposals(), "learning": _learning_status()},
+        "omega": {
+            "proposals": _omega_proposals(events=learning.get("events") or []),
+            "learning": learning,
+        },
         "ctrader": {
             "client_id_set": bool(os.environ.get("CTRADER_CLIENT_ID")),
             "access_token_set": bool(os.environ.get("CTRADER_ACCESS_TOKEN")),

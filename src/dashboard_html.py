@@ -160,9 +160,35 @@ HTML = r"""<!DOCTYPE html>
     .proposal { padding: 12px 14px; border-bottom: 1px solid var(--line); }
     .proposal pre {
       margin: 8px 0 0; white-space: pre-wrap; word-break: break-word;
-      color: var(--muted); font-size: 11px; max-height: 220px; overflow: auto;
+      color: var(--muted); font-size: 11px; max-height: 160px; overflow: auto;
       font-family: "IBM Plex Mono", monospace;
     }
+    .omega-pills { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px; }
+    .omega-progress {
+      display: grid; gap: 10px; padding: 12px 14px 16px;
+      font-family: "IBM Plex Mono", monospace; font-size: 12px;
+    }
+    .omega-progress .row {
+      display: grid; grid-template-columns: 110px 1fr 64px; gap: 10px; align-items: center;
+    }
+    .omega-bar {
+      height: 8px; border-radius: 999px; background: #0e1c16; border: 1px solid var(--line);
+      overflow: hidden;
+    }
+    .omega-bar > span {
+      display: block; height: 100%; background: var(--accent); border-radius: 999px;
+    }
+    .omega-bar.weak > span { background: var(--warn); }
+    .omega-bar.bad > span { background: var(--short); }
+    .delta-line {
+      padding: 10px 14px 14px; font-family: "IBM Plex Mono", monospace; font-size: 12px;
+      color: var(--muted);
+    }
+    .delta-line strong { color: var(--text); font-weight: 550; }
+    .tag.applied { color: var(--long); border-color: #24563a; }
+    .tag.noop { color: var(--muted); }
+    .tag.blocked { color: var(--short); border-color: #5a2a32; }
+    .tag.pending { color: var(--warn); }
     .live-grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 14px; }
     .stack { display: grid; gap: 14px; }
     .filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; align-items: end; }
@@ -481,34 +507,33 @@ HTML = r"""<!DOCTYPE html>
       <section class="view" id="view-omega">
         <div class="view-head">
           <h1>Omega</h1>
-          <p>On Demo, Omega learns from the journal by itself — auto-learn, coach, then restart. Live keeps the Demo knobs; Omega will not patch while Live.</p>
+          <p>Status antrenament pe Demo: fază, progres spre ok_demo, ultima schimbare de knobs. Pe Live knobs-urile rămân înghețate.</p>
         </div>
-        <section class="panel" style="margin-bottom:14px; padding:14px 16px;">
-          <h2>Autopilot</h2>
-          <div id="autopilotStatus" class="empty">—</div>
-        </section>
-        <section class="panel" style="margin-bottom:14px; padding:14px 16px;">
-          <h2>Strategy knobs</h2>
-          <div class="kv" id="strategyKnobs"></div>
-        </section>
         <section class="panel" style="margin-bottom:14px;">
-          <h2>Jobs</h2>
-          <div class="form-actions" style="padding:12px 14px 0;">
-            <button class="btn" type="button" id="btnRunLearn">Run Auto-learn</button>
-            <button class="btn ghost" type="button" id="btnRunLearnDry">Dry-run</button>
-            <button class="btn" type="button" id="btnRunOmega">Run Omega coach</button>
+          <h2>Status</h2>
+          <div class="omega-pills" id="omegaStatusPills"></div>
+          <div class="form-actions" style="padding:0 14px 14px;">
+            <button class="btn" type="button" id="btnRunOmega">Rulează ciclu acum</button>
           </div>
-          <div id="jobStatus" class="empty" style="padding:10px 14px;">No job running</div>
-          <pre id="jobLog" style="max-height:140px; overflow:auto; margin:0; padding:0 14px 14px; font-size:11px; color:var(--muted);"></pre>
+          <div id="jobStatus" class="empty" style="padding:0 14px 8px;">Niciun job</div>
+          <pre id="jobLog" style="display:none; max-height:120px; overflow:auto; margin:0; padding:0 14px 14px; font-size:11px; color:var(--muted);"></pre>
         </section>
         <section class="panel" style="margin-bottom:14px;">
-          <h2>Auto-learn</h2>
-          <div id="learnCooldown" class="empty">—</div>
-          <div id="learnLog" class="scroll sm"><div class="empty">No learning events yet</div></div>
+          <h2>Progres spre antrenat</h2>
+          <div class="omega-progress" id="omegaProgress"></div>
+        </section>
+        <section class="panel" style="margin-bottom:14px;">
+          <h2>Strategia acum</h2>
+          <div class="kv" id="strategyKnobs"></div>
+          <div class="delta-line" id="omegaLastDelta">Ultima delta: —</div>
+        </section>
+        <section class="panel" style="margin-bottom:14px;">
+          <h2>Jurnal coach</h2>
+          <div id="learnLog" class="scroll sm"><div class="empty">Niciun eveniment încă</div></div>
         </section>
         <section class="panel">
-          <h2>Proposals</h2>
-          <div id="omega" class="scroll"><div class="empty">No proposals yet</div></div>
+          <h2>Proposal-uri (doar citire)</h2>
+          <div id="omega" class="scroll"><div class="empty">Niciun proposal încă</div></div>
         </section>
       </section>
 
@@ -958,98 +983,152 @@ HTML = r"""<!DOCTYPE html>
 
       const kn = d.strategy_knobs || {};
       if ($("strategyKnobs")) {
+        const syms = (d.config.symbols || []).join(", ") || "—";
+        const maxTr = kn.max_trades_per_day;
         $("strategyKnobs").innerHTML = [
-          ["Mode", kn.display_mode || (d.config.mode === "live" ? "live" : "demo")],
-          ["Threshold", kn.threshold],
+          ["Threshold", kn.threshold ?? d.config.threshold],
           ["Notional %", kn.notional_pct],
           ["Take profit %", kn.take_profit_pct],
           ["Per-trade %", kn.per_trade_pct],
-          ["Max trades/day", (kn.max_trades_per_day === 0 || kn.max_trades_per_day === "0") ? "unlimited" : kn.max_trades_per_day],
-          ["Active ctid", kn.active_ctid],
-        ].map(([k,v]) => `<div><span>${esc(k)}</span><span class="mono">${esc(v)}</span></div>`).join("");
+          ["Max trades/day", (maxTr === 0 || maxTr === "0") ? "unlimited" : maxTr],
+          ["Symbols", syms],
+        ].map(([k, v]) => `<div><span>${esc(k)}</span><span class="mono">${esc(v)}</span></div>`).join("");
       }
 
       const jobs = d.jobs || {};
       const jobBusy = jobs.state === "running";
       const ap = d.autopilot || {};
-      if ($("autopilotStatus")) {
-        if (!ap.enabled) {
-          $("autopilotStatus").textContent = "Off (AUTO_LEARN=0). Manual buttons still work on Demo.";
-        } else if (d.config.mode === "live") {
-          $("autopilotStatus").textContent = "Paused on Live — Demo knobs kept, Omega will not patch. Switch to Demo to keep learning.";
-        } else {
-          const next = ap.next_at ? new Date(ap.next_at).toLocaleString() : "soon";
-          const last = ap.last_cycle && ap.last_cycle.decision
-            ? (ap.last_cycle.learn && ap.last_cycle.learn.applied
-              ? "last: applied + restarted runner"
-              : (ap.last_cycle.omega && ap.last_cycle.omega.applied
-                ? "last: Omega applied + restarted"
-                : "last: " + (ap.last_cycle.decision.reason || ap.reason || "idle")))
-            : (ap.reason || "waiting for first cycle");
-          const hold = ap.holdout_remaining ? ` · holdout ${ap.holdout_remaining}` : "";
-          const tr = ap.training || {};
-          const phase = tr.phase ? ` · phase ${tr.phase}` : "";
-          const drop = tr.drop_weak_symbols ? " · drop weak ON" : " · drop weak OFF";
-          $("autopilotStatus").textContent = `On · next ${next} · learn every ${ap.learn_every_min || 360}m · Omega every ${ap.omega_every_min || 360}m · ${last}${hold}${phase}${drop}`;
-        }
-      }
-      if ($("jobStatus")) {
-        $("jobStatus").textContent = jobBusy
-          ? `Running: ${jobs.job || "…"}`
-          : jobs.job
-            ? `Last: ${jobs.job} · ${jobs.state}${jobs.error ? " · " + jobs.error : ""}`
-            : "No job running";
-      }
-      if ($("jobLog")) $("jobLog").textContent = jobs.log_tail || "";
+      const learn = (d.omega && d.omega.learning) || {};
       const paper = d.config.mode !== "live";
-      const remLearn = ((d.omega && d.omega.learning) || {}).cooldown_remaining_sec || 0;
-      if ($("btnRunLearn")) $("btnRunLearn").disabled = jobBusy || !paper || remLearn > 0;
-      if ($("btnRunLearnDry")) $("btnRunLearnDry").disabled = jobBusy;
-      if ($("btnRunOmega")) {
-        $("btnRunOmega").disabled = jobBusy || !d.openai_key_set;
-        $("btnRunOmega").title = d.openai_key_set ? "" : "Set OPENAI_API_KEY in Railway";
+      const tr = d.training || ap.training || {};
+      const phase = tr.phase || "—";
+      const remCd = learn.cooldown_remaining_sec || 0;
+
+      function omegaVerdictRo(code) {
+        const m = {
+          too_few: "Mai multe trade-uri Demo",
+          weak: "Slab — stai pe Demo",
+          ok_demo: "Antrenat — Live tot manual",
+          already_live: "Deja Live",
+        };
+        return m[code] || ((d.pnl && d.pnl.verdict && d.pnl.verdict.label) || "—");
       }
 
-      const learn = (d.omega && d.omega.learning) || {};
-      const rem = learn.cooldown_remaining_sec || 0;
-      $("learnCooldown").textContent = rem > 0
-        ? `Learn cooldown: ${Math.ceil(rem/60)} min remaining`
-        : paper
-          ? "Auto-learn ready (Demo / paper only)."
-          : "Live keeps Demo knobs — Omega will not patch. Proposals stay view-only.";
-      const lev = learn.events || [];
-      $("learnLog").innerHTML = lev.length
-        ? lev.map(e => {
-            const applied = e.applied ? "applied" : "dry/blocked";
-            let diff = "";
-            if (e.before || e.after) {
-              diff = `before ${esc(JSON.stringify(e.before||{}))} → after ${esc(JSON.stringify(e.after||{}))}`;
-            } else if (e.patch) {
-              diff = esc(JSON.stringify(e.patch)).slice(0, 220);
-            }
-            return `<div class="feed-item"><div class="feed-meta"><span class="tag info">${esc(e.source||"learn")}</span> ${esc(e.ts||"")} · ${applied}</div><span class="mono">${diff}</span></div>`;
-          }).join("")
-        : `<div class="empty">No learning events yet</div>`;
+      function lastCycleStatus() {
+        const feed = learn.feed || [];
+        if (feed.length && feed[0].status) return feed[0].status;
+        const lc = ap.last_cycle;
+        if (!lc) return ap.reason || "—";
+        if (lc.learn && lc.learn.applied) return "applied";
+        if (lc.omega && lc.omega.applied) return "applied";
+        if (lc.learn && lc.learn.dry_run) return "noop";
+        const reason = (lc.decision && lc.decision.reason) || "";
+        if (String(reason).toLowerCase() === "noop") return "noop";
+        return "skipped";
+      }
+
+      if ($("omegaStatusPills")) {
+        const pills = [];
+        pills.push(`<span class="pill ${paper ? "live" : "warn"}">${paper ? "Demo învață" : "Live înghețat"}</span>`);
+        if (phase && phase !== "—") pills.push(`<span class="pill">fază ${esc(phase)}</span>`);
+        const nextAt = ap.next_at ? new Date(ap.next_at).toLocaleString() : "—";
+        pills.push(`<span class="pill">ciclu ${esc(nextAt)}</span>`);
+        if (ap.holdout_remaining) pills.push(`<span class="pill warn">holdout ${esc(ap.holdout_remaining)}</span>`);
+        if (remCd > 0) pills.push(`<span class="pill">cooldown ${Math.ceil(remCd / 60)}m</span>`);
+        pills.push(`<span class="pill">ultima: ${esc(lastCycleStatus())}</span>`);
+        $("omegaStatusPills").innerHTML = pills.join("");
+      }
+
+      if ($("omegaProgress")) {
+        const pnl = d.pnl || {};
+        const d7 = pnl.d7 || {};
+        const h48 = pnl.h48 || {};
+        const targetExits = 30;
+        const exits = Number(d7.exits) || 0;
+        const exitPct = Math.min(100, (exits / targetExits) * 100);
+        const exitBar = exitPct >= 100 ? "" : exitPct < 50 ? "weak" : "";
+        const wr = d7.winrate == null ? null : Number(d7.winrate);
+        const wrPct = wr == null ? 0 : Math.min(100, (wr / 0.5) * 100);
+        const wrBar = wr == null ? "weak" : wr >= 0.5 ? "" : wr >= 0.4 ? "weak" : "bad";
+        const wrText = wr == null ? "—" : Math.round(wr * 100) + "% / 50%";
+        const avg = d7.avg_pnl_pct;
+        const avg48 = h48.avg_pnl_pct;
+        const avgPct = avg == null ? 0 : Math.min(100, Math.max(0, 50 + Number(avg) * 500));
+        const avgBar = avg == null ? "weak" : Number(avg) <= 0 ? "bad" : "";
+        const avgText = `${fmtPct(avg)} · 48h ${fmtPct(avg48)}`;
+        const vcode = (pnl.verdict && pnl.verdict.code) || "";
+        const verdictLine = `<div class="row" style="grid-template-columns:1fr;"><span class="${vcode === "ok_demo" || vcode === "already_live" ? "ok" : vcode === "weak" ? "warnc" : ""}">${esc(omegaVerdictRo(vcode))}</span></div>`;
+        const row = (label, pct, text, barCls) =>
+          `<div class="row"><span>${esc(label)}</span><div class="omega-bar ${barCls || ""}"><span style="width:${Math.min(100, Math.max(0, pct))}%"></span></div><span>${esc(text)}</span></div>`;
+        $("omegaProgress").innerHTML = [
+          row("Exits 7z", exitPct, `${exits} / ${targetExits}`, exitBar),
+          row("Winrate", wrPct, wrText, wrBar),
+          row("Avg PnL", avgPct, avgText, avgBar),
+          verdictLine,
+        ].join("");
+      }
+
+      if ($("omegaLastDelta")) {
+        const ld = learn.last_delta;
+        if (ld && ld.changes && ld.changes.length) {
+          const parts = ld.changes.map(c =>
+            `<strong>${esc(c.key)}</strong> ${esc(String(c.before ?? "—"))}→${esc(String(c.after ?? "—"))}`
+          ).join("; ");
+          $("omegaLastDelta").innerHTML = `Ultima delta: ${parts}`;
+        } else {
+          $("omegaLastDelta").textContent = "Ultima delta: —";
+        }
+      }
+
+      if ($("jobStatus")) {
+        $("jobStatus").textContent = jobBusy
+          ? `Rulează: ${jobs.job || "…"}`
+          : jobs.job
+            ? `Ultimul: ${jobs.job} · ${jobs.state}${jobs.error ? " · " + jobs.error : ""}`
+            : "Niciun job";
+      }
+      if ($("jobLog")) {
+        const tail = jobs.log_tail || "";
+        const showLog = jobBusy || !!tail;
+        $("jobLog").style.display = showLog ? "block" : "none";
+        $("jobLog").textContent = tail;
+      }
+      if ($("btnRunOmega")) {
+        $("btnRunOmega").disabled = jobBusy || !d.openai_key_set;
+        $("btnRunOmega").title = d.openai_key_set ? "" : "Setează OPENAI_API_KEY în Railway";
+      }
+
+      const feedRows = learn.feed && learn.feed.length ? learn.feed : null;
+      const lev = feedRows || learn.events || [];
+      if ($("learnLog")) {
+        $("learnLog").innerHTML = lev.length
+          ? lev.map(e => {
+              const status = e.status || (e.applied ? "applied" : "noop");
+              const tagCls = status === "applied" ? "applied" : status === "noop" || status === "dry" ? "noop" : status === "blocked" ? "blocked" : "info";
+              let changes = "";
+              if (e.changes && e.changes.length) {
+                changes = e.changes.map(c =>
+                  `${esc(c.key)} ${esc(String(c.before ?? "—"))}→${esc(String(c.after ?? "—"))}`
+                ).join("; ");
+              } else if (e.before || e.after) {
+                changes = Object.keys({ ...(e.before || {}), ...(e.after || {}) }).slice(0, 6).map(k =>
+                  `${esc(k)} ${esc(String((e.before || {})[k] ?? "—"))}→${esc(String((e.after || {})[k] ?? "—"))}`
+                ).join("; ");
+              }
+              return `<div class="feed-item"><div class="feed-meta"><span class="tag ${tagCls}">${esc(e.source || "coach")}</span> <span class="tag ${tagCls}">${esc(status)}</span> ${esc(e.ts || "")}</div><span class="mono">${changes || "—"}</span></div>`;
+            }).join("")
+          : `<div class="empty">Niciun eveniment încă</div>`;
+      }
 
       const props = (d.omega && d.omega.proposals) || [];
       $("omega").innerHTML = props.length
         ? props.map(p => {
-            const applyBtn = (p.has_yaml && paper)
-              ? `<button class="btn" type="button" data-yaml="${esc(p.yaml_name)}" style="margin-top:8px;">Apply</button>`
-              : (p.has_yaml ? `<span class="pill warn">view only (live)</span>` : "");
-            return `<div class="proposal"><div class="feed-meta">${esc(p.name)}${p.has_yaml ? " · yaml ready" : ""}</div><pre>${esc(p.preview)}</pre>${applyBtn}</div>`;
+            const st = p.apply_status || "pending";
+            const tagCls = st === "applied" ? "applied" : st === "noop" ? "noop" : st === "blocked" ? "blocked" : "pending";
+            const preview = p.yaml_preview || p.preview || "";
+            return `<div class="proposal"><div class="feed-meta">${esc(p.name)} <span class="tag ${tagCls}">${esc(st)}</span></div><pre>${esc(preview)}</pre></div>`;
           }).join("")
-        : `<div class="empty">No Omega proposals yet. Use Run Omega coach above.</div>`;
-      $("omega").querySelectorAll("button[data-yaml]").forEach(btn => {
-        btn.onclick = async () => {
-          try {
-            await postJob("/api/jobs/apply-proposal", { yaml_name: btn.dataset.yaml });
-            toast("Applying proposal…");
-            $("restartBanner").classList.add("show");
-            await loadState();
-          } catch (e) { toast(String(e.message || e)); }
-        };
-      });
+        : `<div class="empty">Niciun proposal încă</div>`;
 
       $("assetsPath").textContent = d.config.assets_path || "—";
       if (!document.activeElement || !["INPUT","SELECT","TEXTAREA"].includes(document.activeElement.tagName)) {
@@ -1206,29 +1285,11 @@ HTML = r"""<!DOCTYPE html>
         } catch (e) { toast(String(e.message || e)); }
       };
     }
-    if ($("btnRunLearn")) {
-      $("btnRunLearn").onclick = async () => {
-        try {
-          await postJob("/api/jobs/learn", { apply: true });
-          toast("Auto-learn started…");
-          await loadState();
-        } catch (e) { toast(String(e.message || e)); }
-      };
-    }
-    if ($("btnRunLearnDry")) {
-      $("btnRunLearnDry").onclick = async () => {
-        try {
-          await postJob("/api/jobs/learn", { dry_run: true, apply: false });
-          toast("Learn dry-run started…");
-          await loadState();
-        } catch (e) { toast(String(e.message || e)); }
-      };
-    }
     if ($("btnRunOmega")) {
       $("btnRunOmega").onclick = async () => {
         try {
           await postJob("/api/jobs/omega", {});
-          toast("Omega coach started…");
+          toast("Ciclul Omega a pornit…");
           await loadState();
         } catch (e) { toast(String(e.message || e)); }
       };
