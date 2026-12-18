@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from src.autopilot import decide_tick
+from src.autopilot import decide_tick, losing_verdict
 
 NOW = datetime(2026, 3, 16, 15, 0, tzinfo=timezone.utc)
 START = NOW - timedelta(minutes=10)
@@ -26,6 +26,14 @@ def _base(**kw):
     )
     defaults.update(kw)
     return decide_tick(**defaults)
+
+
+def test_losing_verdict_helpers():
+    assert losing_verdict("weak") is True
+    assert losing_verdict("too_few") is True
+    assert losing_verdict("ok_demo") is False
+    assert losing_verdict("already_live") is False
+    assert losing_verdict(None) is False
 
 
 def test_skips_live():

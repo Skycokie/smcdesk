@@ -1,4 +1,4 @@
-"""Demo training phases: explore full CFD universe, then prune when ok_demo."""
+"""Demo training phases: explore full CFD universe, then prune once sample is large enough."""
 
 from __future__ import annotations
 
@@ -103,10 +103,10 @@ def evaluate_and_maybe_promote(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """
-    If Demo verdict becomes ok_demo while in explore, flip to prune and announce once.
-    Returns status for dashboard/autopilot.
+    Flip explore → prune once Demo has enough 7d exits (≥ MIN_EXITS_OK), even if weak.
+    ok_demo still means Live-ready; prune only means we may drop losing CFDs.
     """
-    from src.pnl import build_pnl_snapshot
+    from src.pnl import MIN_EXITS_OK, build_pnl_snapshot
 
     path = path or STATE_PATH
     now = now or _utc_now()
@@ -117,6 +117,7 @@ def evaluate_and_maybe_promote(
     verdict = snap.get("verdict") or {}
     code = str(verdict.get("code") or "")
     state["verdict_code"] = code
+    d7_exits = int((snap.get("d7") or {}).get("exits") or 0)
 
     promoted = False
     webhook: dict[str, Any] = {"sent": False, "reason": "not_due"}
@@ -127,25 +128,35 @@ def evaluate_and_maybe_promote(
             state.get("announcement") or "Prune forced by LEARN_DROP_WEAK_SYMBOLS=1"
         )
 
+    paper = (mode or "paper").lower() == "paper"
+    enough_sample = d7_exits >= MIN_EXITS_OK
     if (
         forced is None
-        and (mode or "paper").lower() == "paper"
-        and code == "ok_demo"
+        and paper
+        and enough_sample
         and state.get("phase") != PHASE_PRUNE
     ):
         state["phase"] = PHASE_PRUNE
         state["trained_at"] = now.isoformat()
         state["dropped_after_train"] = True
-        msg = (
-            "Demo trained (ok_demo): ≥30 exits, +avg PnL, winrate ≥50%, 48h not negative. "
-            "Starting to drop unprofitable CFDs. Live stays manual."
-        )
+        if code == "ok_demo":
+            msg = (
+                "Demo trained (ok_demo): ≥30 exits, +avg PnL, winrate ≥50%, 48h not negative. "
+                "Starting to drop unprofitable CFDs. Live stays manual."
+            )
+            event = "demo_trained"
+        else:
+            msg = (
+                f"Enough Demo sample ({d7_exits} exits / 7d ≥ {MIN_EXITS_OK}). "
+                "Starting to drop unprofitable CFDs. Live still needs ok_demo."
+            )
+            event = "demo_prune_sample"
         state["announcement"] = msg
         state["notified_at"] = now.isoformat()
         promoted = True
         webhook = _post_webhook(
             {
-                "event": "demo_trained",
+                "event": event,
                 "phase": PHASE_PRUNE,
                 "message": msg,
                 "verdict": verdict,
