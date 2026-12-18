@@ -39,7 +39,7 @@ KNOB_DEFAULTS = {
     "notional_pct": 0.02,
     "per_trade_pct": 0.0025,
     "daily_halt_pct": 0.02,
-    "max_trades_per_day": 6,
+    "max_trades_per_day": 0,  # 0 = unlimited (Demo training default)
     "max_open_positions": 1,
     "max_spread_bps": 12.0,
     "take_profit_pct": 0.0025,
@@ -85,8 +85,9 @@ def clamp_risk(risk: dict[str, Any]) -> dict[str, Any]:
             risk["daily_halt_pct"], lo=0.005, hi=0.05, default=KNOB_DEFAULTS["daily_halt_pct"]
         )
     if "max_trades_per_day" in risk:
+        # 0 = unlimited; allow up to 200 so Omega cannot snap Demo back to a tiny cap
         out["max_trades_per_day"] = clamp_int(
-            risk["max_trades_per_day"], lo=1, hi=12, default=KNOB_DEFAULTS["max_trades_per_day"]
+            risk["max_trades_per_day"], lo=0, hi=200, default=KNOB_DEFAULTS["max_trades_per_day"]
         )
     if "max_open_positions" in risk:
         out["max_open_positions"] = clamp_int(

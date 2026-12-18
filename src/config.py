@@ -47,7 +47,7 @@ class ScoringConfig(BaseModel):
 class RiskConfig(BaseModel):
     per_trade_pct: float = 0.0025
     daily_halt_pct: float = 0.02
-    max_trades_per_day: int = 6
+    max_trades_per_day: int = 0  # 0 = unlimited (Demo training)
     max_open_positions: int = 1
     min_rr: float = 1.5
     min_stop_dollars: float = 0.05

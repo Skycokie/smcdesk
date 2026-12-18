@@ -173,3 +173,45 @@ def test_reject_tight_stop(cfg: AppConfig):
     assert c.reject_reason and (
         c.reject_reason.startswith("stop_too_tight") or c.reject_reason.startswith("rr_below_min")
     )
+
+
+def test_reject_max_trades_when_capped(cfg: AppConfig):
+    cfg.risk.max_trades_per_day = 2
+    c = score_setup(
+        cfg=cfg,
+        symbol="SPY",
+        side=Side.LONG,
+        timestamp=_ts_kz(),
+        entry=100.0,
+        stop=99.5,
+        target=101.5,
+        bias=_bias(),
+        sweep=_sweep(),
+        zones=_zones(),
+        cisd=True,
+        spread=0.01,
+        trades_today=2,
+    )
+    assert c.rejected
+    assert c.reject_reason == "max_trades_per_day"
+
+
+def test_unlimited_max_trades_when_zero(cfg: AppConfig):
+    cfg.risk.max_trades_per_day = 0
+    c = score_setup(
+        cfg=cfg,
+        symbol="SPY",
+        side=Side.LONG,
+        timestamp=_ts_kz(),
+        entry=100.0,
+        stop=99.5,
+        target=101.5,
+        bias=_bias(),
+        sweep=_sweep(),
+        zones=_zones(),
+        cisd=True,
+        spread=0.01,
+        trades_today=99,
+    )
+    assert not c.rejected
+    assert c.score >= cfg.scoring.threshold

@@ -63,7 +63,7 @@ export function buildCoachApp(model = process.env.OMEGA_MODEL ?? "openai:gpt-4o-
           "Synthesize prior specialist notes into ONE dated proposal for Pepperstone paper.",
           "Propose only: scoring.threshold, scoring.weights.*, risk.notional_pct, risk.per_trade_pct, risk.daily_halt_pct, risk.max_trades_per_day, risk.max_spread_bps, risk.max_open_positions, exits.take_profit_pct, exits.mode, session.killzones.",
           "UNITS: every *_pct field is a fraction of 1 (0.02 = 2%). Never write integers like 2 or 1.5 for percent knobs.",
-          "BOUNDS: threshold 6-12; weights 0-5; notional_pct 0.005-0.05; per_trade_pct 0.0005-0.01; daily_halt_pct 0.005-0.05; take_profit_pct 0.0005-0.01; max_trades_per_day 1-12; max_open_positions 1-2; max_spread_bps 1-30.",
+          "BOUNDS: threshold 6-12; weights 0-5; notional_pct 0.005-0.05; per_trade_pct 0.0005-0.01; daily_halt_pct 0.005-0.05; take_profit_pct 0.0005-0.01; max_trades_per_day 0-200 (0=unlimited Demo training); max_open_positions 1-2; max_spread_bps 1-30.",
           "killzones must be [[HH:MM, HH:MM], ...] only — never names like London or New York.",
           "Start from currentKnobs in the task context. Propose small deltas from those values; omit keys you are not changing. Do not reset knobs to round defaults.",
           "Include a YAML fenced block labeled proposal.yaml with only those keys.",

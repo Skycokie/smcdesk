@@ -44,7 +44,7 @@ exits:
 risk:
   per_trade_pct: 0.0025
   daily_halt_pct: 0.02
-  max_trades_per_day: 6
+  max_trades_per_day: 0
   max_open_positions: 1
   min_rr: 0
   min_stop_dollars: 0.0001

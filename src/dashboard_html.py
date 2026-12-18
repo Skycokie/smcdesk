@@ -435,8 +435,8 @@ HTML = r"""<!DOCTYPE html>
               <input id="fDailyHalt" type="number" step="0.0001" />
             </div>
             <div class="field">
-              <label>Max trades / day</label>
-              <input id="fMaxTrades" type="number" step="1" />
+              <label>Max trades / day (0 = unlimited)</label>
+              <input id="fMaxTrades" type="number" step="1" min="0" />
             </div>
             <div class="field">
               <label>Max open positions</label>
@@ -964,7 +964,7 @@ HTML = r"""<!DOCTYPE html>
           ["Notional %", kn.notional_pct],
           ["Take profit %", kn.take_profit_pct],
           ["Per-trade %", kn.per_trade_pct],
-          ["Max trades/day", kn.max_trades_per_day],
+          ["Max trades/day", (kn.max_trades_per_day === 0 || kn.max_trades_per_day === "0") ? "unlimited" : kn.max_trades_per_day],
           ["Active ctid", kn.active_ctid],
         ].map(([k,v]) => `<div><span>${esc(k)}</span><span class="mono">${esc(v)}</span></div>`).join("");
       }

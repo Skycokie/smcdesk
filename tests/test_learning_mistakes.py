@@ -154,6 +154,13 @@ def test_filter_clamps_omega_percent_mistakes():
     assert patch["exits"]["take_profit_pct"] == 0.01
 
 
+def test_filter_allows_unlimited_and_high_max_trades():
+    zero = filter_proposal({"risk": {"max_trades_per_day": 0}})
+    assert zero["risk"]["max_trades_per_day"] == 0
+    high = filter_proposal({"risk": {"max_trades_per_day": 500}})
+    assert high["risk"]["max_trades_per_day"] == 200
+
+
 def test_apply_noop_when_clamped_matches_current(tmp_path: Path, monkeypatch):
     import src.learning.apply_safe as safe
 

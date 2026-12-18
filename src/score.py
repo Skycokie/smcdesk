@@ -180,7 +180,9 @@ def _hard_reject(
     if has_open_position:
         return "position_already_open"
 
-    if trades_today >= cfg.risk.max_trades_per_day:
+    # 0 (or negative) = unlimited daily trades — used on Demo for training volume
+    max_trades = int(cfg.risk.max_trades_per_day or 0)
+    if max_trades > 0 and trades_today >= max_trades:
         return "max_trades_per_day"
 
     scalp = getattr(cfg, "exits", None) is not None and cfg.exits.mode == "scalp"
