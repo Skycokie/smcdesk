@@ -335,6 +335,23 @@ def _platform_meta(cfg: AppConfig) -> dict[str, Any]:
     }
 
 
+def _short_broker_error(exc: BaseException | str) -> str:
+    """One-line broker error for the dashboard — no Twisted traceback dumps."""
+    text = str(exc)
+    low = text.lower()
+    if "timeouterror" in low or "timed out" in low or "deferred" in low:
+        return "cTrader timeout — showing last snapshot"
+    if "not authorized" in low:
+        return "cTrader account not authorized"
+    if "disconnect" in low:
+        return "cTrader disconnected"
+    # Collapse Failure dumps / multiline traces
+    if "failure instance" in low or "traceback" in low:
+        return "cTrader request failed"
+    first = text.strip().splitlines()[0] if text.strip() else "broker error"
+    return first[:160]
+
+
 def _broker_offline(cfg, error: str | None) -> dict:
     meta = _platform_meta(cfg)
     return {
@@ -399,11 +416,11 @@ def _broker_status(cfg) -> dict:
             # once-per-process reactor and causes Deferred timeouts.
             if _broker_status_cache is not None:
                 stale = dict(_broker_status_cache)
-                stale["error"] = f"refresh failed (showing last good): {exc}"
+                stale["error"] = _short_broker_error(exc)
                 stale["stale"] = True
                 _broker_status_at = now
                 return stale
-            offline = _broker_offline(cfg, str(exc))
+            offline = _broker_offline(cfg, _short_broker_error(exc))
             _broker_status_cache = offline
             _broker_status_at = now
             return dict(offline)

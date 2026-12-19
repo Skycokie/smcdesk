@@ -154,6 +154,8 @@ class _CtraderTransport:
         """Send protobuf request from a non-reactor thread; return extracted payload."""
         if not self._ready.is_set() or self._client is None or self._reactor is None:
             raise RuntimeError("cTrader transport not connected")
+        if not self._connected:
+            raise RuntimeError("cTrader disconnected")
 
         from ctrader_open_api import Protobuf
 
@@ -171,7 +173,12 @@ class _CtraderTransport:
                 done.set()
 
             def err(failure):
-                box["error"] = failure
+                # Keep a short message — Twisted Failure.__str__ dumps the full traceback
+                try:
+                    msg = failure.getErrorMessage()
+                except Exception:
+                    msg = str(getattr(failure, "value", None) or "cTrader request failed")
+                box["error"] = msg
                 done.set()
 
             d.addCallbacks(ok, err)

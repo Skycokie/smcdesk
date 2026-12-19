@@ -321,7 +321,7 @@ HTML = r"""<!DOCTYPE html>
       </nav>
     </aside>
     <div class="main">
-      <div class="banner" id="restartBanner">Strategy updated. Restarting runner… Live also needs <span class="mono">ALLOW_LIVE=1</span> in Railway env.</div>
+      <div class="banner" id="restartBanner">Strategy updated. Restarting runner…</div>
       <div class="banner" id="trainBanner" style="display:none"></div>
       <div class="err" id="error"></div>
 
@@ -781,15 +781,12 @@ HTML = r"""<!DOCTYPE html>
       const tr = (src.autopilot && src.autopilot.training) || src.training || {};
       const tb = $("trainBanner");
       if (tb) {
-        if (tr.announcement) {
+        if (tr.phase === "prune") {
           tb.style.display = "block";
-          tb.textContent = tr.announcement;
+          tb.textContent = "Prune: dropping weak CFDs. Live still needs ok_demo.";
         } else if (tr.phase === "explore") {
           tb.style.display = "block";
-          tb.textContent = "Training: scanning full CFD universe. Will announce when Demo is ok_demo, then drop unprofitable symbols.";
-        } else if (tr.phase === "prune") {
-          tb.style.display = "block";
-          tb.textContent = "Prune phase: dropping weak CFDs from the universe.";
+          tb.textContent = "Training: full CFD universe until enough Demo sample.";
         } else {
           tb.style.display = "none";
           tb.textContent = "";
@@ -860,7 +857,12 @@ HTML = r"""<!DOCTYPE html>
 
     function renderState(d) {
       state = d;
-      if (d.restart_required) $("restartBanner").classList.add("show");
+      $("restartBanner").classList.toggle("show", !!d.restart_required);
+      if (d.restart_required && d.config && d.config.mode === "live") {
+        $("restartBanner").textContent = "Strategy updated. Restarting runner… Live also needs ALLOW_LIVE=1.";
+      } else if (d.restart_required) {
+        $("restartBanner").textContent = "Strategy updated. Restarting runner…";
+      }
       $("sidePulse").textContent = "● " + new Date(d.generated_at).toLocaleTimeString();
       const isLive = d.config.mode === "live";
       $("sideMode").textContent = isLive ? "Live" : "Demo";
@@ -903,7 +905,7 @@ HTML = r"""<!DOCTYPE html>
 
       let err = "";
       if (d.broker.error && !d.broker.connected) err = "Broker: " + d.broker.error;
-      else if (d.broker.stale && d.broker.error) err = "Broker stale: " + d.broker.error;
+      else if (d.broker.stale && d.broker.error) err = "Broker: " + d.broker.error;
       if ((d.config.venue || "").toLowerCase() === "pepperstone" && !d.ctrader.access_token_set) {
         err = (err ? err + " · " : "") + "Pepperstone: Open API Active + OAuth tokens required";
       }

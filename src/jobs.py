@@ -244,6 +244,13 @@ def restart_runner(*, poll: str | None = None) -> dict[str, Any]:
         log_parts.append(f"Runner pid={child.pid}")
         time.sleep(1.0)
         alive = _pid_alive(child.pid)
+        if alive:
+            try:
+                import src.app as app_mod
+
+                app_mod.RESTART_REQUIRED = False
+            except Exception:
+                pass
         with _lock:
             _set_finished(
                 ok=alive,
